@@ -1,6 +1,6 @@
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { StatusBar } from 'expo-status-bar';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { jam, parseJoinUrl, streamUrl, type Connection, type ControlAction, type NowPlaying } from './src/api';
 import {
@@ -11,14 +11,21 @@ import {
 } from './src/screens';
 import { colors, spacing } from './src/theme';
 import { loadConnection, saveConnection, useJamSocket, useNow } from './src/useJam';
-import { Spinner } from './src/ui';
+import { Icon, Spinner, type IconName } from './src/ui';
 
 type Tab = 'now' | 'settings';
 
-const TABS: { id: Tab; icon: string; label: string }[] = [
-  { id: 'now', icon: '🏠', label: 'Now' },
-  { id: 'settings', icon: '⚙', label: 'Setup' },
+const TABS: { id: Tab; icon: IconName; activeIcon: IconName; label: string }[] = [
+  { id: 'now', icon: 'home-outline', activeIcon: 'home', label: 'Now' },
+  { id: 'settings', icon: 'settings-outline', activeIcon: 'settings', label: 'Setup' },
 ];
+
+/**
+ * Two control taps (or a tap plus the host's own track change) can both decide to
+ * jump to the live edge within a moment of each other. Reconnecting twice in a
+ * row shows a gap, so only the first one inside this window actually reloads.
+ */
+const FLUSH_COALESCE_MS = 1200;
 
 export default function App() {
   const [conn, setConn] = useState<Connection | null>(null);
@@ -119,6 +126,38 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   );
   const status = useAudioPlayerStatus(player);
 
+  // The listener's own pause is local: a flush must never un-pause the phone.
+  const locallyPaused = useRef(false);
+  const lastFlushAt = useRef(0);
+  const lastTrackUri = useRef<string | null>(null);
+
+  // Reconnect the audio stream to the live edge, dropping the queued buffer so
+  // a control action (or the host starting a new song) is heard within network
+  // latency instead of after the buffer drains.
+  const flushToLive = useCallback(
+    (force = false) => {
+      const at = Date.now();
+      if (force || at - lastFlushAt.current >= FLUSH_COALESCE_MS) {
+        lastFlushAt.current = at;
+        try {
+          // `&live=` makes the URL unique, so the player opens a fresh playlist
+          // instead of resuming from its cached segments.
+          player.replace({ uri: `${streamUrl(conn)}&live=${at}` });
+        } catch {
+          /* the player will retry on the next control or foreground */
+        }
+      }
+      if (!locallyPaused.current) {
+        try {
+          player.play();
+        } catch {
+          /* ignore */
+        }
+      }
+    },
+    [player, conn],
+  );
+
   useEffect(() => {
     setAudioModeAsync({
       playsInSilentMode: true,
@@ -155,15 +194,22 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
       if (next !== 'active') return;
-      try {
-        player.replace({ uri: `${streamUrl(conn)}&live=${Date.now()}` });
-        player.play();
-      } catch {
-        /* the player will retry on the next foreground */
-      }
+      flushToLive(true);
     });
     return () => sub.remove();
-  }, [player, conn]);
+  }, [flushToLive]);
+
+  // The host moved on by itself (album finished, queue advanced, or a control on
+  // the laptop): the phone is still holding the previous song's buffer, so jump
+  // to the live edge or the new song is heard several seconds late.
+  useEffect(() => {
+    const uri = state?.track?.uri ?? null;
+    if (!uri || uri === lastTrackUri.current) return;
+    const first = lastTrackUri.current === null;
+    lastTrackUri.current = uri;
+    // The very first snapshot is just "what is playing", not a change.
+    if (!first) flushToLive();
+  }, [state?.track?.uri, flushToLive]);
 
   useEffect(() => {
     player.volume = muted ? 0 : 1;
@@ -181,17 +227,6 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
     }
   }, [status?.playbackRate, player]);
 
-  // Reconnect the audio stream to the live edge, dropping the queued buffer so
-  // a control action is heard within ~network latency instead of buffer time.
-  const flushToLive = useCallback(() => {
-    try {
-      player.replace({ uri: `${streamUrl(conn)}&live=${Date.now()}` });
-      player.play();
-    } catch {
-      /* the player will retry on the next control or foreground */
-    }
-  }, [player, conn]);
-
   const control = useCallback(
     async (action: ControlAction, extra?: Record<string, unknown>) => {
       setBusyAction(action);
@@ -201,6 +236,8 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
         setPendingPlay({ playing: action === 'play', at: Date.now() });
       }
 
+      // Shuffle and repeat do not move the playback position, so the buffer the
+      // phone already has is still correct: no flush for these two.
       if (action === 'shuffle') {
         try {
           await jam.control(conn, 'shuffle', { state: !(state?.shuffle) });
@@ -264,12 +301,16 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
       // Pause is local and instant: stop the buffered audio right away instead
       // of waiting for the buffer to drain.
       if (action === 'pause') {
+        locallyPaused.current = true;
         try {
           player.pause();
         } catch {
           /* ignore */
         }
       }
+      // Play / next / previous all move the phone to a different part of the
+      // stream, so they flush as soon as the host has accepted the command.
+      if (action === 'play') locallyPaused.current = false;
       try {
         await jam.control(conn, action);
       } catch {
@@ -299,8 +340,15 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
     buffering: Boolean(status?.isBuffering) && !status?.playing,
     muted,
     onToggle: () => {
-      if (status?.playing) player.pause();
-      else player.play();
+      if (status?.playing) {
+        locallyPaused.current = true;
+        player.pause();
+      } else {
+        // Resume at the live edge: the buffer from before the pause is minutes
+        // of audio the room has already heard.
+        locallyPaused.current = false;
+        flushToLive(true);
+      }
     },
     onToggleMute: () => setMuted((value) => !value),
   };
@@ -337,8 +385,21 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
         {TABS.map((item) => {
           const active = tab === item.id;
           return (
-            <Pressable key={item.id} onPress={() => setTab(item.id)} style={styles.tabButton}>
-              <Text style={{ fontSize: 20, color: active ? colors.accent : colors.dim }}>{item.icon}</Text>
+            <Pressable
+              key={item.id}
+              onPress={() => setTab(item.id)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={item.label}
+              style={({ pressed }) => [styles.tabButton, pressed ? styles.tabPressed : null]}
+            >
+              <Icon
+                name={active ? item.activeIcon : item.icon}
+                size={22}
+                color={active ? colors.accent : colors.dim}
+              />
+              <Text style={[styles.tabLabel, active ? styles.tabLabelActive : null]}>{item.label}</Text>
+              <View style={[styles.tabDot, active ? styles.tabDotActive : null]} />
             </Pressable>
           );
         })}
@@ -374,6 +435,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     gap: spacing.xs,
+  },
+  tabPressed: {
+    opacity: 0.7,
   },
   tabLabel: {
     color: colors.dim,

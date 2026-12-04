@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Animated,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -23,7 +25,20 @@ import {
 } from './api';
 import { colors, radius, spacing } from './theme';
 import { formatTime, progressFor } from './useJam';
-import { Card, ErrorText, GhostButton, IconButton, Label, PrimaryButton, ProgressBar, Screen, SectionTitle, Spinner } from './ui';
+import {
+  Card,
+  Equalizer,
+  ErrorText,
+  GhostButton,
+  Icon,
+  IconButton,
+  Label,
+  PrimaryButton,
+  ProgressBar,
+  Screen,
+  SectionTitle,
+  Spinner,
+} from './ui';
 
 export interface AudioControls {
   playing: boolean;
@@ -93,7 +108,12 @@ export function SetupScreen({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView contentContainerStyle={styles.setupContent} keyboardShouldPersistTaps="handled">
-          <Text style={styles.brand}>Spotify Jam</Text>
+          <View style={styles.brandRow}>
+            <View style={styles.brandMark}>
+              <Icon name="musical-notes" size={22} color={colors.accent} />
+            </View>
+            <Text style={styles.brand}>Spotify Jam</Text>
+          </View>
           <Text style={styles.brandSub}>Connect to the laptop that is hosting the jam.</Text>
 
           <Card>
@@ -123,7 +143,8 @@ export function SetupScreen({
             {error ? <ErrorText>{error}</ErrorText> : null}
 
             <PrimaryButton
-              label={busy ? 'Connecting…' : 'Connect'}
+              label="Connect"
+              busy={busy}
               onPress={connect}
               disabled={busy}
               style={{ marginTop: spacing.md }}
@@ -165,6 +186,18 @@ export function NowPlayingScreen({
 }) {
   const track = state?.track ?? null;
 
+  // A small spring under the finger makes the biggest button feel physical.
+  const playScale = useRef(new Animated.Value(1)).current;
+  const pressPlay = (toValue: number) => {
+    Animated.spring(playScale, {
+      toValue,
+      useNativeDriver: true,
+      speed: 30,
+      bounciness: 5,
+    }).start();
+  };
+  const playBusy = busyAction === 'play' || busyAction === 'pause';
+
   // Inline queue so the up-next tracks live on the same page as the player.
   const [queuePayload, setQueuePayload] = useState<QueuePayload | null>(null);
   const [queueBusy, setQueueBusy] = useState(false);
@@ -189,7 +222,7 @@ export function NowPlayingScreen({
           <Image source={{ uri: track.albumArt }} style={styles.art} />
         ) : (
           <View style={[styles.art, styles.artPlaceholder]}>
-            <Text style={{ fontSize: 72, color: colors.dim }}>♪</Text>
+            <Icon name="musical-notes" size={72} color={colors.dim} />
           </View>
         )}
       </View>
@@ -202,51 +235,104 @@ export function NowPlayingScreen({
       </Text>
 
       <View style={styles.qualityWrap}>
-        <View style={styles.qualityBars}>
-          {[0.5, 0.75, 1, 0.6].map((h, i) => (
-            <View
-              key={i}
-              style={[
-                styles.qualityBar,
-                {
-                  height: 18 * h,
-                  backgroundColor: audio.buffering ? colors.dim : colors.accent,
-                  opacity: audio.buffering ? 0.4 : 1,
-                },
-              ]}
-            />
-          ))}
-        </View>
+        <Equalizer active={audio.playing && !audio.buffering} height={20} />
         <View style={{ flex: 1 }}>
           <Text style={styles.qualityLabel}>Audio quality</Text>
-          <Text style={[styles.qualityValue, { color: audio.buffering ? colors.dim : colors.accent }]}>
-            {audio.buffering ? 'Buffering…' : audio.playing ? 'High · Live' : 'Ready'}
-          </Text>
+          <View style={styles.qualityValueRow}>
+            {audio.buffering ? <ActivityIndicator size="small" color={colors.dim} /> : null}
+            <Text style={[styles.qualityValue, { color: audio.buffering ? colors.dim : colors.accent }]}>
+              {audio.buffering ? 'Buffering…' : audio.playing ? 'High · Live' : 'Paused'}
+            </Text>
+          </View>
         </View>
       </View>
 
       <View style={styles.controlsRow}>
-        <IconButton label="🔀" size={20} color={state?.shuffle ? colors.accent : colors.dim} onPress={() => onControl('shuffle' as ControlAction)} disabled={busyAction !== null} />
-        <IconButton label="⏮" size={28} onPress={() => onControl('previous')} disabled={busyAction !== null} />
-        <Pressable
-          onPress={() => onControl(state?.isPlaying ? 'pause' : 'play')}
+        <IconButton
+          icon="shuffle"
+          label="Shuffle"
+          size={22}
+          color={state?.shuffle ? colors.accent : colors.dim}
+          onPress={() => onControl('shuffle' as ControlAction)}
           disabled={busyAction !== null}
-          style={({ pressed }) => [styles.playButton, pressed ? styles.buttonPressed : null, busyAction !== null ? styles.buttonDisabled : null]}
-        >
-          <Text style={{ fontSize: 24, color: '#000' }}>{state?.isPlaying ? '⏸' : '▶'}</Text>
-        </Pressable>
-        <IconButton label="⏭" size={28} onPress={() => onControl('next')} disabled={busyAction !== null} />
-        <IconButton label="🔁" size={20} color={(state?.repeatMode ?? 'off') !== 'off' ? colors.accent : colors.dim} onPress={() => onControl('repeat' as ControlAction)} disabled={busyAction !== null} />
+        />
+        <IconButton
+          icon="play-skip-back"
+          label="Previous track"
+          size={28}
+          busy={busyAction === 'previous'}
+          onPress={() => onControl('previous')}
+          disabled={busyAction !== null}
+        />
+        <Animated.View style={{ transform: [{ scale: playScale }] }}>
+          <Pressable
+            onPressIn={() => pressPlay(0.9)}
+            onPressOut={() => pressPlay(1)}
+            onPress={() => onControl(state?.isPlaying ? 'pause' : 'play')}
+            disabled={busyAction !== null}
+            accessibilityRole="button"
+            accessibilityLabel={state?.isPlaying ? 'Pause' : 'Play'}
+            style={({ pressed }) => [
+              styles.playButton,
+              pressed ? styles.buttonPressed : null,
+              busyAction !== null ? styles.buttonDisabled : null,
+            ]}
+          >
+            {playBusy ? (
+              <ActivityIndicator size="small" color="#04120a" />
+            ) : (
+              <Icon name={state?.isPlaying ? 'pause' : 'play'} size={26} color="#04120a" />
+            )}
+          </Pressable>
+        </Animated.View>
+        <IconButton
+          icon="play-skip-forward"
+          label="Next track"
+          size={28}
+          busy={busyAction === 'next'}
+          onPress={() => onControl('next')}
+          disabled={busyAction !== null}
+        />
+        <IconButton
+          icon="repeat"
+          label={`Repeat: ${state?.repeatMode ?? 'off'}`}
+          size={22}
+          color={(state?.repeatMode ?? 'off') !== 'off' ? colors.accent : colors.dim}
+          onPress={() => onControl('repeat' as ControlAction)}
+          disabled={busyAction !== null}
+        />
       </View>
 
       <View style={styles.audioCard}>
         <View style={styles.audioRow}>
-          <IconButton label={audio.playing ? '⏸' : '▶'} size={34} color={colors.accent} onPress={audio.onToggle} />
+          <IconButton
+            icon={audio.playing ? 'pause-circle' : 'play-circle'}
+            label={audio.playing ? 'Pause the stream' : 'Play the stream'}
+            size={36}
+            color={colors.accent}
+            onPress={audio.onToggle}
+          />
           <View style={{ flex: 1 }}>
-            <Text style={styles.audioTitle}>{audio.buffering ? 'Buffering stream…' : connected ? 'Live from device' : 'Reconnecting…'}</Text>
-            <Text style={styles.audioSub}>{state?.device?.name ?? 'Host'}</Text>
+            <Text style={styles.audioTitle}>
+              {audio.buffering ? 'Buffering stream…' : connected ? 'Live from device' : 'Reconnecting…'}
+            </Text>
+            <View style={styles.audioLiveRow}>
+              <View
+                style={[
+                  styles.liveDot,
+                  { backgroundColor: connected ? colors.accent : colors.danger },
+                ]}
+              />
+              <Text style={styles.audioSub}>{state?.device?.name ?? 'Host'}</Text>
+            </View>
           </View>
-          <IconButton label={audio.muted ? '🔇' : '🔊'} size={24} color={colors.dim} onPress={audio.onToggleMute} />
+          <IconButton
+            icon={audio.muted ? 'volume-mute' : 'volume-high'}
+            label={audio.muted ? 'Unmute' : 'Mute'}
+            size={24}
+            color={audio.muted ? colors.accent : colors.dim}
+            onPress={audio.onToggleMute}
+          />
         </View>
       </View>
 
@@ -266,7 +352,7 @@ export function NowPlayingScreen({
               <Image source={{ uri: item.albumArt }} style={styles.rowArt} />
             ) : (
               <View style={[styles.rowArt, styles.artPlaceholder]}>
-                <Text style={{ color: colors.dim }}>♪</Text>
+                <Icon name="musical-notes" size={20} color={colors.dim} />
               </View>
             )}
             <View style={{ flex: 1 }}>
@@ -278,7 +364,13 @@ export function NowPlayingScreen({
               </Text>
             </View>
             <Text style={styles.rowSub}>{formatTime(item.durationMs)}</Text>
-            <IconButton label="▶" size={20} color={colors.accent} onPress={() => onPlayTrack?.(item.uri)} />
+            <IconButton
+              icon="play"
+              label={`Play ${item.name}`}
+              size={20}
+              color={colors.accent}
+              onPress={() => onPlayTrack?.(item.uri)}
+            />
           </Pressable>
         ))}
       </View>
@@ -367,7 +459,7 @@ export function SearchScreen({ conn, onQueued, onPlayTrack }: { conn: Connection
                 <Image source={{ uri: item.albumArt }} style={styles.rowArt} />
               ) : (
                 <View style={[styles.rowArt, styles.artPlaceholder]}>
-                  <Text style={{ color: colors.dim }}>♪</Text>
+                  <Icon name="musical-notes" size={20} color={colors.dim} />
                 </View>
               )}
               <View style={{ flex: 1 }}>
@@ -379,8 +471,13 @@ export function SearchScreen({ conn, onQueued, onPlayTrack }: { conn: Connection
                 </Text>
               </View>
             </Pressable>
-            <IconButton label="➕" size={26} color={colors.accent} onPress={() => enqueue(item)} />
-            {queuedUri === item.uri ? <Text style={styles.rowAction}>✓</Text> : null}
+            <IconButton
+              icon={queuedUri === item.uri ? 'checkmark-circle' : 'add-circle'}
+              label={`Add ${item.name} to the queue`}
+              size={26}
+              color={colors.accent}
+              onPress={() => enqueue(item)}
+            />
           </View>
         )}
       />
@@ -441,7 +538,7 @@ export function QueueScreen({ conn, state, onPlayTrack }: { conn: Connection; st
               <Image source={{ uri: item.albumArt }} style={styles.rowArt} />
             ) : (
                               <View style={[styles.rowArt, styles.artPlaceholder]}>
-                  <Text style={{ color: colors.dim }}>♪</Text>
+                  <Icon name="musical-notes" size={20} color={colors.dim} />
                 </View>
             )}
             <View style={{ flex: 1 }}>
@@ -454,7 +551,13 @@ export function QueueScreen({ conn, state, onPlayTrack }: { conn: Connection; st
             </View>
           </Pressable>
           <Text style={styles.rowSub}>{formatTime(item.durationMs)}</Text>
-          <IconButton label="▶" size={20} color={colors.accent} onPress={() => onPlayTrack?.(item.uri)} />
+          <IconButton
+            icon="play"
+            label={`Play ${item.name}`}
+            size={20}
+            color={colors.accent}
+            onPress={() => onPlayTrack?.(item.uri)}
+          />
         </View>
       )}
     />
@@ -526,6 +629,21 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     justifyContent: 'center',
     flexGrow: 1,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm + 4,
+  },
+  brandMark: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(29,185,84,0.14)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(29,185,84,0.4)',
   },
   brand: {
     color: colors.text,
@@ -616,15 +734,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     paddingVertical: spacing.sm,
   },
-  qualityBars: {
+  qualityValueRow: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 3,
-    height: 22,
-  },
-  qualityBar: {
-    width: 5,
-    borderRadius: 2,
+    alignItems: 'center',
+    gap: 6,
   },
   qualityLabel: {
     color: colors.dim,
@@ -657,7 +770,17 @@ const styles = StyleSheet.create({
   audioSub: {
     color: colors.dim,
     fontSize: 12,
-    marginTop: 2,
+  },
+  audioLiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 3,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   metaRow: {
     color: colors.dim,
@@ -722,8 +845,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   rowAction: {
-    color: colors.accent,
-    fontSize: 20,
     paddingHorizontal: spacing.sm,
   },
   queueNow: {
