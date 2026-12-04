@@ -180,7 +180,8 @@ export function NowPlayingScreen({
   audio: AudioControls;
   onControl: (action: ControlAction) => void;
   busyAction: ControlAction | null;
-  onPlayTrack?: (uri: string) => void;
+  /** Resolves once the Host has started the track, so the queue can reload. */
+  onPlayTrack?: (uri: string) => void | Promise<void>;
 }) {
   const track = state?.track ?? null;
 
@@ -359,7 +360,9 @@ export function NowPlayingScreen({
             key={`${item.uri}-${index}`}
             onPress={() => {
               setPendingUri(item.uri);
-              onPlayTrack?.(item.uri);
+              // Reload once the Host has jumped: the queue is rebuilt on the
+              // server, and this list is a snapshot taken before the jump.
+              void Promise.resolve(onPlayTrack?.(item.uri)).then(() => loadQueue());
             }}
             style={styles.row}
           >

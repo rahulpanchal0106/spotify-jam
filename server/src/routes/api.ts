@@ -29,38 +29,126 @@ function deviceQuery(deviceId: string | undefined): string {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Give Spotify a moment to apply a play command before the queue is checked. */
+const QUEUE_SETTLE_MS = 400;
+/** Add-to-queue takes one URI per call; never spend more than this on a repair. */
+const MAX_QUEUE_REPAIR = 25;
+
 /**
- * Tapping a track in the phone's queue must not wipe the queue. Spotify has no
- * "start at queue item N" call, and `PUT /me/player/play` with `uris` replaces
- * the whole context — which is what emptied the queue. Skipping forward instead
- * consumes the items above the tapped one and leaves everything below queued.
+ * Tapping a track in the phone's queue must not wipe the queue.
  *
- * Returns false when the track is not in the queue (a search result, say), where
- * replacing the playback context is the behaviour people expect.
+ * The queue the app shows is Spotify's own "next in queue" slice
+ * (GET /me/player/queue), which holds a handful of items. Two things destroyed
+ * it, both fixed here:
+ *
+ *  1. Skipping forward to reach the tapped track. `POST /me/player/next` moves
+ *     the item it skips over into "recently played", so tapping item 3 of a
+ *     3-item queue consumed all three and left the queue empty. It also played
+ *     a burst of the skipped songs and invited 429s.
+ *  2. Falling back to `PUT /me/player/play { uris: [uri] }`, which replaces the
+ *     playback context and drops every queued item with it.
+ *
+ * So the jump is one atomic play with the tapped track first and everything
+ * else still queued behind it, followed by a check that those items really are
+ * back in the queue (some Spotify clients ignore the extra `uris`) and a repair
+ * that re-queues anything missing, in order.
+ *
+ * Returns false when the track is not in the queue at all (a search result,
+ * say), where replacing the playback context is the behaviour people expect.
  */
-async function jumpToQueuedTrack(
+async function playFromQueue(
   spotify: SpotifyClient,
   uri: string,
   deviceId: string | undefined,
 ): Promise<boolean> {
-  let queued: string[];
-  try {
-    const payload = await spotify.api<Record<string, unknown>>('/me/player/queue');
-    queued = mapQueue(payload).queue.map((track) => track.uri);
-  } catch {
-    return false;
-  }
+  const snapshot = await readQueueUris(spotify);
+  if (!snapshot) return false;
 
-  const index = queued.indexOf(uri);
+  const index = snapshot.indexOf(uri);
   if (index < 0) return false;
 
-  // Queue index 0 is the next track, so reaching it takes one skip; space them
-  // out because Spotify applies each command asynchronously.
-  for (let step = 0; step <= index; step += 1) {
-    await spotify.api(`/me/player/next${deviceQuery(deviceId)}`, { method: 'POST' });
-    if (step < index) await sleep(180);
+  // Everything except the tapped item keeps its place and its order; the tapped
+  // track moves to the front because it is the one that plays now.
+  const keep = [...snapshot.slice(0, index), ...snapshot.slice(index + 1)];
+  const play = (uris: string[]) =>
+    spotify.api(`/me/player/play${deviceQuery(deviceId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ uris }),
+    });
+
+  try {
+    await play([uri, ...keep]);
+  } catch {
+    // A client that ignores extra `uris` (or refuses a non-track item) must
+    // still start the tapped song; the repair below puts the queue back.
+    try {
+      await play([uri]);
+    } catch {
+      return false;
+    }
   }
+
+  await restoreQueue(spotify, keep, deviceId);
   return true;
+}
+
+async function readQueueUris(spotify: SpotifyClient): Promise<string[] | null> {
+  try {
+    const payload = await spotify.api<Record<string, unknown>>('/me/player/queue');
+    return mapQueue(payload).queue.map((track) => track.uri);
+  } catch {
+    return null;
+  }
+}
+
+/** The `wanted` URIs that `current` does not already hold, duplicates included. */
+function missingUris(wanted: string[], current: string[]): string[] {
+  const have = new Map<string, number>();
+  for (const uri of current) have.set(uri, (have.get(uri) ?? 0) + 1);
+
+  const missing: string[] = [];
+  for (const uri of wanted) {
+    const left = have.get(uri) ?? 0;
+    if (left > 0) have.set(uri, left - 1);
+    else missing.push(uri);
+  }
+  return missing;
+}
+
+/**
+ * Puts the untouched part of the queue back after a jump. Only items that are
+ * genuinely absent are re-added, so a client that honoured the whole `uris`
+ * list ends up with no extra work — and cannot get duplicates.
+ */
+async function restoreQueue(
+  spotify: SpotifyClient,
+  wanted: string[],
+  deviceId: string | undefined,
+): Promise<void> {
+  if (wanted.length === 0) return;
+
+  const first = await readQueueUris(spotify);
+  if (first && missingUris(wanted, first).length === 0) return;
+
+  // Re-read before adding: the play command may still be landing, and a second
+  // snapshot is what keeps the repair from duplicating the queue.
+  await sleep(QUEUE_SETTLE_MS);
+  const current = await readQueueUris(spotify);
+  if (!current) return;
+
+  const missing = missingUris(wanted, current).slice(0, MAX_QUEUE_REPAIR);
+  let added = 0;
+  for (const uri of missing) {
+    try {
+      const params = new URLSearchParams({ uri });
+      if (deviceId) params.set('device_id', deviceId);
+      await spotify.api(`/me/player/queue?${params.toString()}`, { method: 'POST' });
+      added += 1;
+    } catch {
+      /* one refusal must not stop the rest of the queue from coming back */
+    }
+  }
+  if (added) console.info(`[queue] kept ${added} queued item(s) across a jump`);
 }
 
 export function apiRouter(
@@ -249,7 +337,10 @@ export function apiRouter(
             res.status(400).json({ error: '`uri` must be a spotify:track:… URI.' });
             return;
           }
-          if (await jumpToQueuedTrack(spotify, uri, deviceId)) break;
+          if (await playFromQueue(spotify, uri, deviceId)) break;
+          // Not in the queue (a search result, say), so there is no queue to
+          // keep: starting just this track is what the user asked for.
+          console.info(`[queue] ${uri} is not queued; playing it on its own`);
           await spotify.api(`/me/player/play${deviceQuery(deviceId)}`, {
             method: 'PUT',
             body: JSON.stringify({ uris: [uri] }),
