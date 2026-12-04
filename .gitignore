@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.data/
+.env
+*.log
+server/tools/cloudflared.exe
+cloudflared
+mobile/credentials/
+*.keystore
+mobile/android/.gradle
+mobile/android/app/build
+mobile/android/build
+mobile/android/local.properties
+mobile/dist

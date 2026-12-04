@@ -1,0 +1,148 @@
+import { existsSync } from 'node:fs';
+import http from 'node:http';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import qrcode from 'qrcode-terminal';
+import { config, spotifyConfigured } from './config';
+import { joinLinks, lanAddress } from './lib/join';
+import { TokenStore } from './lib/tokens';
+import { NotAuthenticatedError, SpotifyApiError, SpotifyClient } from './lib/spotify';
+import { requireJamSecret } from './middleware/requireJamSecret';
+import { apiRouter } from './routes/api';
+import { authRouter } from './routes/auth';
+import { joinRouter } from './routes/join';
+import { AudioRelay } from './stream';
+import { attachJamSocket } from './ws';
+
+async function main(): Promise<void> {
+  const tokenStore = new TokenStore(config.dataDir);
+  const spotify = await new SpotifyClient(tokenStore).init();
+  const relay = new AudioRelay();
+
+  const app = express();
+  app.disable('x-powered-by');
+  // Track metadata and tokens must never be cached by a proxy or the phone.
+  app.use((_req, res, next) => {
+    res.setHeader('cache-control', 'no-store');
+    next();
+  });
+  app.use(express.json({ limit: '64kb' }));
+
+  app.get('/', (_req, res) => {
+    res.json({
+      name: 'spotify-jam-relay',
+      phase: 2,
+      authenticated: spotify.isAuthenticated,
+      endpoints: ['/auth/login', '/api/*', '/ws', '/stream'],
+    });
+  });
+
+  // Mounted under /auth so these routes are NOT behind the API secret;
+  // /auth/login enforces the secret itself and /auth/callback is state-guarded.
+  app.use('/auth', authRouter(spotify));
+  app.use('/api', apiRouter(spotify, relay));
+
+  // One link/QR that carries the address and the secret, so the app joins itself.
+  app.use('/join', joinRouter());
+
+  // Install link: serves the release APK when one has been dropped in .data/.
+  app.get('/app.apk', (req, res) => {
+    if (!existsSync(config.apkFile)) {
+      res.status(404).json({ error: 'No APK uploaded yet (.data/app.apk).' });
+      return;
+    }
+    res.download(config.apkFile, 'spotify-jam.apk');
+  });
+
+  // `?key=` works here too because native audio players cannot set headers.
+  app.get('/stream', requireJamSecret, (req, res) => {
+    void relay.handle(req, res);
+  });
+
+  // Convenience alias: /api/auth-status is handy for the mobile setup screen.
+  app.get('/auth/status', requireJamSecret, (_req, res) => {
+    res.json({ authenticated: spotify.isAuthenticated });
+  });
+
+  app.use((_req, res) => {
+    res.status(404).json({ error: 'Not found' });
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof NotAuthenticatedError) {
+      res.status(401).json({ error: err.message, code: 'NOT_AUTHENTICATED' });
+      return;
+    }
+    if (err instanceof SpotifyApiError) {
+      res.status(err.status === 400 ? 400 : err.status).json({ error: err.message, code: 'SPOTIFY_ERROR' });
+      return;
+    }
+    const message = err instanceof Error ? err.message : 'Internal server error';
+    console.error('[server] unhandled error:', err);
+    res.status(500).json({ error: message });
+  });
+
+  const server = http.createServer(app);
+  const closeSocket = attachJamSocket(server, spotify);
+
+  server.listen(config.port, config.host, () => {
+    const origin = `http://${config.host}:${config.port}`;
+    const key = config.jamSecret || '<JAM_SECRET>';
+    const links = joinLinks();
+    console.log('');
+    console.log('  Spotify Jam relay — Phase 2');
+    console.log('  ---------------------------');
+    console.log(`  API      ${origin}/api`);
+    console.log(`  Socket   ws://${config.host}:${config.port}/ws`);
+    console.log(`  Stream   ${origin}/stream?key=${key}`);
+    console.log(`  Login    ${origin}/auth/login?key=${key}`);
+    console.log(`  Join     ${links.joinUrl}`);
+    console.log(`  App      ${links.appUrl}`);
+    if (links.public) console.log(`  Tunnel   internet guests use ${links.origin}`);
+    console.log(
+      `  Audio    ${config.audio.capture === 'loopback' ? 'WASAPI loopback of the default playback device' : `DirectShow device "${config.audio.device}"`}`,
+    );
+    console.log('');
+
+    if (config.jamSecret) {
+      // The QR opens the join page, which then hands off to the installed app.
+      console.log('  Scan with the phone camera — the join page opens the app for you:');
+      console.log('');
+      qrcode.generate(links.joinUrl, { small: true }, (qr: string) => console.log(qr));
+    }
+
+    if ((config.host === '0.0.0.0' || config.host === '::') && !config.publicHost) {
+      console.log(`  Guest phone URL: http://${lanAddress()}:${config.port}`);
+      console.log('');
+    }
+
+    if (!config.jamSecret) {
+      console.warn('  ! JAM_SECRET is empty — every request will be rejected.');
+      console.warn('    Copy server/.env.example to server/.env and set it.');
+    }
+    if (config.audio.capture === 'device' && !config.audio.device) {
+      console.warn('  ! AUDIO_SOURCE=device but AUDIO_DEVICE_NAME is empty — /stream will fail.');
+    }
+    if (!spotifyConfigured()) {
+      console.warn('  ! SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET are missing.');
+    } else if (!spotify.isAuthenticated) {
+      console.warn(`  ! No Host token yet. Open ${origin}/auth/login?key=${key}`);
+    } else {
+      console.log(`  Host Spotify account: connected (tokens in ${tokenStore.location})`);
+    }
+  });
+
+  const shutdown = (signal: string) => {
+    console.log(`\n[server] ${signal} received, shutting down…`);
+    closeSocket();
+    relay.stop();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+}
+
+main().catch((err) => {
+  console.error('[server] failed to start:', err);
+  process.exit(1);
+});

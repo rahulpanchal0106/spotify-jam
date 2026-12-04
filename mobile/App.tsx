@@ -1,0 +1,244 @@
+import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
+import { StatusBar } from 'expo-status-bar';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { jam, parseJoinUrl, streamUrl, type Connection, type ControlAction } from './src/api';
+import {
+  NowPlayingScreen,
+  QueueScreen,
+  SearchScreen,
+  SettingsScreen,
+  SetupScreen,
+  type AudioControls,
+} from './src/screens';
+import { colors, spacing } from './src/theme';
+import { loadConnection, saveConnection, useJamSocket, useNow } from './src/useJam';
+import { Spinner } from './src/ui';
+
+type Tab = 'now' | 'search' | 'queue' | 'settings';
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'now', label: 'Now' },
+  { id: 'search', label: 'Search' },
+  { id: 'queue', label: 'Queue' },
+  { id: 'settings', label: 'Setup' },
+];
+
+export default function App() {
+  const [conn, setConn] = useState<Connection | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  // A join link (the host's QR or /join page) carries the address and secret,
+  // so opening it is enough: save it and go straight to the jam.
+  useEffect(() => {
+    let alive = true;
+
+    const apply = (url: string | null | undefined) => {
+      const joined = parseJoinUrl(url);
+      if (!joined) return false;
+      void saveConnection(joined).then(() => {
+        if (alive) setConn(joined);
+      });
+      return true;
+    };
+
+    void (async () => {
+      const initial = await Linking.getInitialURL().catch(() => null);
+      if (apply(initial)) {
+        if (alive) setLoaded(true);
+        return;
+      }
+      const saved = await loadConnection().catch(() => null);
+      if (!alive) return;
+      setConn(saved);
+      setLoaded(true);
+    })();
+
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      apply(url);
+    });
+
+    return () => {
+      alive = false;
+      subscription.remove();
+    };
+  }, []);
+
+
+  const handleConnected = useCallback(async (next: Connection) => {
+    await saveConnection(next);
+    setConn(next);
+  }, []);
+
+  const handleDisconnect = useCallback(async () => {
+    await saveConnection(null);
+    setConn(null);
+  }, []);
+
+  if (!loaded) {
+    return (
+      <View style={styles.loading}>
+        <StatusBar style="light" />
+        <Spinner />
+      </View>
+    );
+  }
+
+  if (!conn) {
+    return (
+      <>
+        <StatusBar style="light" />
+        <SetupScreen onConnected={handleConnected} />
+      </>
+    );
+  }
+
+  // `key` gives a fresh audio player when the server changes.
+  return (
+    <>
+      <StatusBar style="light" />
+      <Main key={`${conn.baseUrl}|${conn.secret}`} conn={conn} onDisconnect={handleDisconnect} />
+    </>
+  );
+}
+
+function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => void }) {
+  const [tab, setTab] = useState<Tab>('now');
+  const [busyAction, setBusyAction] = useState<ControlAction | null>(null);
+  const [muted, setMuted] = useState(false);
+
+  const { state, connected, message } = useJamSocket(conn);
+  const now = useNow();
+
+  const player = useAudioPlayer({ uri: streamUrl(conn) });
+  const status = useAudioPlayerStatus(player);
+
+  useEffect(() => {
+    setAudioModeAsync({ playsInSilentMode: true }).catch(() => {
+      /* older builds may not support the option */
+    });
+  }, []);
+
+  // The stream is the point of the app: start it as soon as the screen mounts.
+  useEffect(() => {
+    player.play();
+  }, [player]);
+
+  useEffect(() => {
+    player.volume = muted ? 0 : 1;
+  }, [player, muted]);
+
+  const control = useCallback(
+    async (action: ControlAction) => {
+      setBusyAction(action);
+      try {
+        await jam.control(conn, action);
+      } catch {
+        /* the socket frame will correct the UI */
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [conn],
+  );
+
+  const audio: AudioControls = {
+    playing: Boolean(status?.playing),
+    buffering: Boolean(status?.isBuffering) && !status?.playing,
+    muted,
+    onToggle: () => {
+      if (status?.playing) player.pause();
+      else player.play();
+    },
+    onToggleMute: () => setMuted((value) => !value),
+  };
+
+  return (
+    <View style={styles.root}>
+      <View style={styles.body}>
+        {tab === 'now' ? (
+          <NowPlayingScreen
+            state={state}
+            now={now}
+            connected={connected}
+            audio={audio}
+            onControl={control}
+            busyAction={busyAction}
+          />
+        ) : null}
+        {tab === 'search' ? <SearchScreen conn={conn} onQueued={() => undefined} /> : null}
+        {tab === 'queue' ? <QueueScreen conn={conn} state={state} /> : null}
+        {tab === 'settings' ? (
+          <SettingsScreen
+            conn={conn}
+            message={message}
+            connected={connected}
+            onSave={() => {
+              /* the parent reconnects with the new values on next launch */
+            }}
+            onDisconnect={onDisconnect}
+          />
+        ) : null}
+      </View>
+
+      <View style={styles.tabBar}>
+        {TABS.map((item) => {
+          const active = tab === item.id;
+          return (
+            <Pressable key={item.id} onPress={() => setTab(item.id)} style={styles.tabButton}>
+              <Text style={[styles.tabLabel, active ? styles.tabLabelActive : null]}>{item.label}</Text>
+              <View style={[styles.tabDot, active ? styles.tabDotActive : null]} />
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  loading: {
+    flex: 1,
+    backgroundColor: colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  root: {
+    flex: 1,
+    backgroundColor: colors.bg,
+    paddingTop: spacing.xl,
+  },
+  body: {
+    flex: 1,
+  },
+  tabBar: {
+    flexDirection: 'row',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    backgroundColor: colors.card,
+    paddingBottom: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  tabButton: {
+    flex: 1,
+    alignItems: 'center',
+    gap: spacing.xs,
+  },
+  tabLabel: {
+    color: colors.dim,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  tabLabelActive: {
+    color: colors.text,
+  },
+  tabDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: 'transparent',
+  },
+  tabDotActive: {
+    backgroundColor: colors.accent,
+  },
+});
