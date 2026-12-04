@@ -40,6 +40,32 @@ if [ ! -d node_modules ]; then
   npm install --omit=dev --no-audit --no-fund
 fi
 
+# Patch expo-audio: disable ExoPlayer's live playback speed control, which
+# speeds up the track to chase an imagined live edge on our progressive stream.
+echo "== patching expo-audio (disable live speed-up)"
+expodir="node_modules/expo-audio/android/src/main/java/expo/modules/audio"
+mkdir -p "$expodir"
+cat > "$expodir/NoLiveSpeedControl.kt" <<'EOF'
+package expo.modules.audio
+
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.LivePlaybackSpeedControl
+
+@UnstableApi
+class NoLiveSpeedControl : LivePlaybackSpeedControl {
+  override fun setLiveConfiguration(liveConfiguration: MediaItem.LiveConfiguration) {}
+  override fun setTargetLiveOffsetOverrideUs(offsetUs: Long) {}
+  override fun notifyRebuffer() {}
+  override fun getAdjustedPlaybackSpeed(currentLiveOffsetUs: Long, targetLiveOffsetUs: Long): Float = 1.0f
+  override fun getTargetLiveOffsetUs(): Long = 0L
+}
+EOF
+ak="node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt"
+if ! grep -q "setLivePlaybackSpeedControl" "$ak"; then
+  perl -0pi -e 's/    \.build\(\),\n  appContext = appContext,/    .setLivePlaybackSpeedControl(NoLiveSpeedControl())\n    .build(),\n  appContext = appContext,/' "$ak"
+fi
+
 printf 'sdk.dir=%s\n' "$(cygpath -m "$ANDROID_HOME")" > android/local.properties
 
 if [ ! -f "$build/credentials/keystore.properties" ]; then

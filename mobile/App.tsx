@@ -112,11 +112,12 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   const { state, connected, message } = useJamSocket(conn);
   const now = useNow();
 
-  // A 0.5 s forward buffer keeps the phone within ~1 s of the laptop instead of
-  // ExoPlayer's default ~15 s, which was the source of the 4-5 s lag.
+  // 3 s forward buffer: ExoPlayer only starts playing once the buffer reaches
+  // bufferForPlaybackMs (2.5 s default); a 0.5 s max buffer can never get there,
+  // so the player stayed stuck buffering and stuttered/speeded up to catch up.
   const player = useAudioPlayer(
     { uri: streamUrl(conn) },
-    { preferredForwardBufferDuration: 0.5 },
+    { preferredForwardBufferDuration: 3.0 },
   );
   const status = useAudioPlayerStatus(player);
 
@@ -151,6 +152,29 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
     player.volume = muted ? 0 : 1;
   }, [player, muted]);
 
+  // Safety net for the live-speed-up bug: if ExoPlayer ever adjusts the
+  // playback rate away from 1.0 (its live catch-up controller), force it back.
+  useEffect(() => {
+    if (status?.playbackRate && Math.abs(status.playbackRate - 1) > 0.001) {
+      try {
+        player.playbackRate = 1;
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [status?.playbackRate, player]);
+
+  // Reconnect the audio stream to the live edge, dropping the queued buffer so
+  // a control action is heard within ~network latency instead of buffer time.
+  const flushToLive = useCallback(() => {
+    try {
+      player.replace({ uri: `${streamUrl(conn)}&live=${Date.now()}` });
+      player.play();
+    } catch {
+      /* the player will retry on the next control or foreground */
+    }
+  }, [player, conn]);
+
   const control = useCallback(
     async (action: ControlAction) => {
       setBusyAction(action);
@@ -159,6 +183,15 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
       if (action === 'play' || action === 'pause') {
         setPendingPlay({ playing: action === 'play', at: Date.now() });
       }
+      // Pause is local and instant: stop the buffered audio right away instead
+      // of waiting for the buffer to drain.
+      if (action === 'pause') {
+        try {
+          player.pause();
+        } catch {
+          /* ignore */
+        }
+      }
       try {
         await jam.control(conn, action);
       } catch {
@@ -166,8 +199,13 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
       } finally {
         setBusyAction(null);
       }
+      // For play / next / previous, drop the stale buffer and re-buffer from
+      // the live edge so the new state/track is heard immediately.
+      if (action === 'play' || action === 'next' || action === 'previous') {
+        flushToLive();
+      }
     },
-    [conn],
+    [conn, player, flushToLive],
   );
 
   // Drop the optimistic value as soon as the server reports anything newer.
