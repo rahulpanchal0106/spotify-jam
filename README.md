@@ -4,8 +4,9 @@ A zero-cloud-cost way for two people to listen to the same music: the Host's
 laptop plays Spotify Premium and relays both the audio and the controls to the
 Guest's phone.
 
-**Start here:** [`QUICKSTART.md`](QUICKSTART.md) — start a jam, install the app,
-and get a link to share, in the order you actually need them.
+**Install the app:** [latest APK](https://github.com/rahulpanchal0106/spotify-jam/releases/latest)
+
+**Start here:** [`QUICKSTART.md`](QUICKSTART.md) — five steps, in order.
 
 ```
 ┌──────────────── Host laptop (Windows) ────────────────┐
