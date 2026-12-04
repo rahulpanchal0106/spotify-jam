@@ -35,6 +35,13 @@ connect. Each phone costs one `STREAM_BITRATE` of upstream bandwidth (160k ≈
 
 ## Quick start (Phases 1–2)
 
+**Windows, one click:** install [Node.js 18+](https://nodejs.org/), then
+double-click **`server/start.bat`**. It sets up ffmpeg, builds the server, opens
+a browser setup wizard (create the Spotify app, paste the Client ID/Secret, log
+in) and opens the public tunnel. Nothing else to configure by hand.
+
+Manual path:
+
 ```bash
 cd server
 # 1. put JAM_SECRET + SPOTIFY_CLIENT_ID/SECRET in .env

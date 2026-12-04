@@ -11,10 +11,15 @@ import { requireJamSecret } from './middleware/requireJamSecret';
 import { apiRouter } from './routes/api';
 import { authRouter } from './routes/auth';
 import { joinRouter } from './routes/join';
+import { ensureJamSecret, setupRouter, setupToken } from './routes/setup';
 import { AudioRelay } from './stream';
 import { attachJamSocket } from './ws';
 
 async function main(): Promise<void> {
+  // A normal install must not require hand-editing .env: mint the shared
+  // secret on first boot if the file has none yet.
+  ensureJamSecret();
+
   const tokenStore = new TokenStore(config.dataDir);
   const spotify = await new SpotifyClient(tokenStore).init();
   const relay = new AudioRelay();
@@ -33,13 +38,16 @@ async function main(): Promise<void> {
       name: 'spotify-jam-relay',
       phase: 2,
       authenticated: spotify.isAuthenticated,
-      endpoints: ['/auth/login', '/api/*', '/ws', '/stream'],
+      endpoints: ['/setup', '/auth/login', '/api/*', '/ws', '/stream'],
     });
   });
 
   // Mounted under /auth so these routes are NOT behind the API secret;
   // /auth/login enforces the secret itself and /auth/callback is state-guarded.
   app.use('/auth', authRouter(spotify));
+  // First-run wizard: create the Spotify app + paste credentials without
+  // touching .env. Token-guarded so a tunnel guest can never reach it.
+  app.use('/setup', setupRouter(spotify, relay));
   // Filled in once the socket exists; controls use it to push state instantly.
   let pushPlayerUpdate: () => void = () => undefined;
   app.use('/api', apiRouter(spotify, relay, () => pushPlayerUpdate()));
@@ -121,6 +129,9 @@ async function main(): Promise<void> {
     console.log(`  Login    ${origin}/auth/login?key=${key}`);
     console.log(`  Join     ${links.joinUrl}`);
     console.log(`  App      ${links.appUrl}`);
+    if (!spotify.isAuthenticated) {
+      console.log(`  Setup    ${origin}/setup?token=${setupToken()}`);
+    }
     if (links.public) console.log(`  Tunnel   internet guests use ${links.origin}`);
     console.log(
       `  Audio    ${config.audio.capture === 'loopback' ? 'WASAPI loopback of the default playback device' : `DirectShow device "${config.audio.device}"`}`,

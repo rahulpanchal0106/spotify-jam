@@ -74,3 +74,17 @@ export const SPOTIFY_SCOPES = [
 export function spotifyConfigured(): boolean {
   return Boolean(config.spotify.clientId && config.spotify.clientSecret);
 }
+
+/**
+ * The setup wizard saves credentials after boot. These mutators keep the single
+ * loaded `config` object in sync so login works immediately, no restart needed.
+ */
+export function applySpotifyCredentials(clientId: string, clientSecret: string): void {
+  const spotify = config.spotify as unknown as { clientId: string; clientSecret: string };
+  spotify.clientId = clientId;
+  spotify.clientSecret = clientSecret;
+}
+
+export function applyJamSecret(secret: string): void {
+  (config as unknown as { jamSecret: string }).jamSecret = secret;
+}
