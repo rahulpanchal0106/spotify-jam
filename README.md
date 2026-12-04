@@ -1,6 +1,6 @@
 # Private Spotify Jam
 
-One laptop plays Spotify Premium; everyone's phone listens to the same audio and
+One laptop plays the music; everyone's phone listens to the same audio and
 controls the same queue. Self-hosted, no listener cap, no cloud bill, nothing
 stored — the server captures the host's own output and relays it live.
 
@@ -14,13 +14,19 @@ stored — the server captures the host's own output and relays it live.
 
 ## What you need
 
-- A Windows 10/11 laptop with **Spotify Desktop** and **Spotify Premium** on the
-  account that plays (Premium is what allows remote control).
+- A Windows 10/11 laptop playing something. **The audio relay is source-agnostic**:
+  it captures the default output, so Spotify Desktop, YouTube, Apple Music, local
+  files or a game all work equally well. No Spotify account is needed just to relay
+  audio.
+- A **Spotify account** if you want the app's now-playing, search, queue and
+  controls — that part talks to Spotify's Web API. **Premium** is what lets a phone
+  skip, queue and change volume; on a free account audio still plays, the app just
+  cannot drive it.
 - **Node.js 18+**.
 - **A Spotify API app** — free, made in a minute at the
   [Developer Dashboard](https://developer.spotify.com/dashboard). Its **Client ID**
   and **Client Secret** are what let the server read and control playback. There is
-  no shared/bundled key: without your own, nothing works.
+  no shared/bundled key: without your own, the app stays unlinked.
 - Guests: Android 8.0+ on arm64, no Spotify account needed. The signed APK is on
   the [releases page](https://github.com/rahulpanchal0106/spotify-jam/releases/latest)
   — nobody has to build anything.
@@ -35,6 +41,7 @@ stored — the server captures the host's own output and relays it live.
 | Free disk | ~400 MB | 1 GB on an SSD |
 | Upload | 2 Mbps up (≈ 8 listeners at `160k`) | 10 Mbps up, wired or 5 GHz |
 | Node.js | 18.17 | 20 LTS or newer |
+| Spotify | free account to listen; Premium to control from the phone | Premium + Desktop app open for an always-active device |
 | Power | plugged in, sleep off for the jam | Ethernet to the router |
 
 The laptop only encodes one MP3 stream no matter how many guests join; the real
@@ -158,6 +165,6 @@ on `PATH` or in `FFMPEG_PATH`. Endpoint, config and WebSocket reference:
 | `INVALID_CLIENT: Invalid redirect URI` | Dashboard URI must match `SPOTIFY_REDIRECT_URI` exactly. |
 | `401 NOT_AUTHENTICATED` | Finish step 3: open `/auth/login?key=<JAM_SECRET>` on the laptop. |
 | `/auth/login` returns `500` | `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` are empty in `server/.env`. |
-| Controls return `403` | The host account needs Spotify Premium. |
+| Controls return `403` | Playback control needs Spotify Premium; on a free account audio still relays. |
 | Guest audio choppy | Lower `STREAM_BITRATE`, or improve the host's upload. |
 | `/stream` returns `503` | Read `error` in `GET /api/stream/status`; more in [server/README.md](server/README.md#troubleshooting). |

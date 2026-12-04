@@ -74,6 +74,10 @@ curl -H "x-jam-secret: $JAM_SECRET" http://127.0.0.1:8080/api/stream/status
 
 ### Default — WASAPI loopback
 
+The captured source is whatever the laptop plays, so Spotify Desktop is optional:
+a browser, a local player or a game relays just as well. Spotify is only required
+for the `/api/now-playing`, `/api/queue` and `/api/controls` endpoints.
+
 No virtual cable, no Windows settings. `tools/wasapi-loopback.ps1` opens a
 loopback stream on the **default playback device** and pipes stereo PCM
 (16/20/24/28/32-bit integer or 32-bit float) into ffmpeg:
@@ -144,7 +148,7 @@ are dropped after a missed 30 s heartbeat, so a phone that slept reconnects.
 | --- | --- |
 | `INVALID_CLIENT: Invalid redirect URI` | Dashboard URI must match `SPOTIFY_REDIRECT_URI` character for character. |
 | `401 NOT_AUTHENTICATED` | Open the login link on the laptop. |
-| `403 … needs Spotify Premium` | Control calls need Premium on the host account. |
+| `403 … needs Spotify Premium` | Skip/queue/volume need Premium on the host account; relaying audio does not. |
 | `NO_ACTIVE_DEVICE` | Start a track in Spotify Desktop, then retry. |
 | Search returns nothing | Add `&market=from_token`. |
 | `/stream` → `503 STREAM_UNAVAILABLE` | `device`: name mismatch, re-run `/api/audio-devices`. `loopback`: read `error`, it comes from the PowerShell helper. |

@@ -102,7 +102,7 @@ function renderPage(spotify: SpotifyClient, relay: AudioRelay): string {
 
 <div class="step">
   <h2><span class="n">3</span> Log in to Spotify</h2>
-  <p>Approve the consent screen with the account that has <strong>Spotify Premium</strong> and is playing on this laptop.</p>
+  <p>Approve the consent screen with the Spotify account that plays music on this laptop. Premium is only needed to skip, queue and control playback from the app &mdash; audio relays either way.</p>
   <div class="row"><button id="login" type="button" ${configured ? '' : 'disabled'}>Log in to Spotify</button></div>
 </div>
 

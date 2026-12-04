@@ -118,9 +118,9 @@
     <span class="kicker">Windows host · Android guests</span>
     <h1>One laptop plays.<br><span>Everyone's phone</span> listens.</h1>
     <p class="lede">
-      A private Spotify Jam you host yourself. Your Premium account plays on the
-      laptop, the server relays the audio and the controls, and every guest joins
-      from a link. No listener cap, no cloud bill, nothing stored.
+      A private Spotify Jam you host yourself. Music plays on the laptop, the
+      server relays the audio and the controls, and every guest joins from a link.
+      No listener cap, no cloud bill, nothing stored.
     </p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/rahulpanchal0106/spotify-jam/releases/latest">Download the app</a>
@@ -130,7 +130,7 @@
     <div class="meta">
       <span>Node.js 18+</span>
       <span>Windows 10 / 11</span>
-      <span>Spotify Premium on the host</span>
+      <span>Any audio app on the host</span>
       <span>~20 KB/s per listener</span>
     </div>
   </div>
@@ -143,7 +143,7 @@
         <div class="card">
           <div class="num">1</div>
           <h3>Host laptop</h3>
-          <p>Spotify Desktop plays as usual. The relay captures the default output with WASAPI loopback — no virtual cable, nothing re-routed.</p>
+          <p>Whatever the laptop plays is what the room hears — Spotify Desktop, a browser tab, local files. The relay captures the default output with WASAPI loopback, so no virtual cable and no re-routing.</p>
         </div>
         <div class="card">
           <div class="num">2</div>
@@ -162,7 +162,7 @@
   <section id="specs">
     <div class="wrap">
       <h2>What it needs to run</h2>
-      <p class="sub">The server is one Node process plus one MP3 encode, so the laptop does not need to be fast — it needs a usable upload, Spotify Premium on the host account, and to stay awake for the whole jam.</p>
+      <p class="sub">The server is one Node process plus one MP3 encode, so the laptop does not need to be fast — it needs a usable upload and to stay awake for the whole jam. Spotify connects only for now-playing, search, queue and controls; the audio relay itself is source-agnostic and captures any app the laptop plays.</p>
       <div class="tablewrap">
         <table>
           <thead>
@@ -175,7 +175,7 @@
             <tr><td>Free disk</td><td>~400 MB (Node.js, ffmpeg, dependencies, build)</td><td>1 GB on an SSD</td></tr>
             <tr><td>Upload speed</td><td>2 Mbps up — about 8 listeners at <code>160k</code></td><td>10 Mbps up or better, wired or 5 GHz Wi-Fi</td></tr>
             <tr><td>Node.js</td><td>18.17</td><td>20 LTS or newer</td></tr>
-            <tr><td>Spotify</td><td>Premium on the host account</td><td>Desktop app open, so there is always an active device</td></tr>
+            <tr><td>Spotify</td><td>Free account is enough to listen; Premium only for controlling playback from the phone</td><td>Premium plus Spotify Desktop open, so there is always an active device</td></tr>
             <tr><td>Guest phone</td><td>Android 8.0+, arm64, ~20 KB/s down</td><td>Android 12+, headphones</td></tr>
             <tr><td>Power</td><td>Plugged in, sleep disabled for the jam</td><td>Ethernet to the router</td></tr>
           </tbody>
@@ -221,7 +221,7 @@ powershell -ExecutionPolicy Bypass -File server/start.ps1">Copy</button>
           <h3>Log in to Spotify</h3>
           <p>Click <em>Log in to Spotify</em> in the wizard and approve the consent screen. By hand, the endpoint is <code>/auth/login</code> and needs the secret:</p>
           <pre style="margin:12px 0 0"><code>http://127.0.0.1:8080/auth/login?key=&lt;JAM_SECRET&gt;</code></pre>
-          <p style="margin-top:12px">Open it <strong>on the laptop</strong>, not on a phone — Spotify only accepts plain-http callbacks on loopback. This is the step that links your Premium account and writes <code>server/.data/tokens.json</code>. Without it every API call answers <code>401 NOT_AUTHENTICATED</code>.</p>
+          <p style="margin-top:12px">Open it <strong>on the laptop</strong>, not on a phone — Spotify only accepts plain-http callbacks on loopback. This is the step that links your Spotify account and writes <code>server/.data/tokens.json</code>. Without it every API call answers <code>401 NOT_AUTHENTICATED</code>.</p>
         </li>
         <li>
           <h3>Share the join link</h3>
@@ -341,7 +341,7 @@ bash scripts/publish-apk.sh">Copy</button>
           <tbody>
             <tr><td>Redirect URI error on login</td><td>The dashboard URL must match exactly: <code>http://127.0.0.1:8080/auth/callback</code>. Changing <code>PORT</code> means changing it too.</td></tr>
             <tr><td>401 / not logged in</td><td>Open the login link on the laptop, not on a phone. Tokens live on the host only.</td></tr>
-            <tr><td>Controls do nothing</td><td>The host account needs Spotify Premium. Start a track in Spotify Desktop first so there is an active device.</td></tr>
+            <tr><td>Controls do nothing</td><td>Skip, queue and play controls need Spotify Premium on the host account — on a free account the audio still plays, the phone just cannot drive it. Start a track in Spotify Desktop first so there is an active device.</td></tr>
             <tr><td>Guest hears nothing</td><td>Check <code>GET /api/stream/status</code>. With loopback, make sure a default playback device exists and something is playing.</td></tr>
             <tr><td>Stream won't start</td><td>ffmpeg missing → set <code>FFMPEG_PATH</code>. Loopback unsupported on that device → switch to <code>AUDIO_SOURCE=device</code>.</td></tr>
           </tbody>
