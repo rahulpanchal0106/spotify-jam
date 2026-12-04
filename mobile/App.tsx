@@ -112,7 +112,12 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   const { state, connected, message } = useJamSocket(conn);
   const now = useNow();
 
-  const player = useAudioPlayer({ uri: streamUrl(conn) });
+  // A 0.5 s forward buffer keeps the phone within ~1 s of the laptop instead of
+  // ExoPlayer's default ~15 s, which was the source of the 4-5 s lag.
+  const player = useAudioPlayer(
+    { uri: streamUrl(conn) },
+    { preferredForwardBufferDuration: 0.5 },
+  );
   const status = useAudioPlayerStatus(player);
 
   useEffect(() => {
