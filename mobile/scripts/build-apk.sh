@@ -34,10 +34,16 @@ MSYS2_ARG_CONV_EXCL='*' robocopy "$(cygpath -w "$here")" "$(cygpath -w "$build")
   > /dev/null 2>&1 || true
 [ -f "$build/package.json" ] || { echo "copy failed: $build/package.json missing" >&2; exit 1; }
 
-echo "== installing dependencies (only when missing)"
+echo "== installing dependencies"
 cd "$build"
-if [ ! -d node_modules ]; then
+# The temp copy keeps its node_modules between builds, so "only install when the
+# folder is missing" shipped stale modules after a dependency was added (e.g.
+# @expo/vector-icons) and Metro failed with "Unable to resolve module". Track the
+# lockfile hash inside node_modules and reinstall whenever it changes.
+lock_hash="$(sha1sum package-lock.json 2>/dev/null | cut -d' ' -f1)"
+if [ ! -d node_modules ] || [ "$(cat node_modules/.jam-lock-hash 2>/dev/null)" != "$lock_hash" ]; then
   npm install --omit=dev --no-audit --no-fund
+  printf '%s' "$lock_hash" > node_modules/.jam-lock-hash
 fi
 
 # Patch expo-audio: disable ExoPlayer's live playback speed control, which
