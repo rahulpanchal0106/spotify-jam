@@ -5,7 +5,10 @@ broadcaster and `/stream` live audio. No audio is stored and no cloud service is
 involved.
 
 **Just installing? Use [`server/start.bat`](start.bat)** and the browser wizard.
-The steps below are the manual path and the full reference.
+Double-click it in File Explorer, or run
+`powershell -ExecutionPolicy Bypass -File server/start.ps1` from a terminal — a
+double-click inside an IDE only opens the file in an editor. The steps below are
+the manual path (`.env` + `/auth/login`) and the full reference.
 
 ## 1. Spotify app (one time)
 
@@ -19,6 +22,9 @@ The steps below are the manual path and the full reference.
    Spotify accepts plain `http` for loopback, which is why login happens on the
    laptop — a rotating tunnel URL can never break it.
 3. Enable **Web API** access, then copy the **Client ID** and **Client secret**.
+
+Both are required. With them empty, `/auth/login` answers `500` and every
+`/api/*` call fails with `401 NOT_AUTHENTICATED`.
 
 ## 2. Configure
 
@@ -50,9 +56,12 @@ npm run dev        # tsx watch, http://127.0.0.1:8080
 # or: npm run build && npm start
 ```
 
-Open `http://127.0.0.1:8080/auth/login?key=<JAM_SECRET>` on the laptop and approve
-the consent screen. Tokens land in `server/.data/tokens.json` (mode `0600`,
-git-ignored) and auto-refresh; delete that file to unlink the account.
+**Required step — nothing talks to Spotify until it is done.** Open
+`http://127.0.0.1:8080/auth/login?key=<JAM_SECRET>` on the laptop and approve the
+consent screen. The startup banner prints the same URL with the secret filled in,
+and the setup wizard's *Log in to Spotify* button is this endpoint. Tokens land in
+`server/.data/tokens.json` (mode `0600`, git-ignored) and auto-refresh; delete that
+file to unlink the account.
 
 Check it:
 

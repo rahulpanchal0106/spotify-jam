@@ -161,16 +161,16 @@
   <section id="setup">
     <div class="wrap">
       <h2>Set up the server</h2>
-      <p class="sub">Four steps, about five minutes the first time. The launcher installs ffmpeg, builds, and opens a setup wizard — you never edit <code>.env</code> or copy a login URL by hand.</p>
+      <p class="sub">Five steps, about five minutes the first time. The launcher installs ffmpeg, builds, and opens a setup wizard. Steps 3 and 4 are the Spotify API credentials and the login — skip either and the server runs but cannot talk to Spotify.</p>
 
       <ol class="steps">
         <li>
           <h3>Install Node.js 18 or newer</h3>
-          <p>Only if it is not already on the machine: <a href="https://nodejs.org/">nodejs.org</a>. Everything else is handled for you.</p>
+          <p>Only if it is not already on the machine: <a href="https://nodejs.org/">nodejs.org</a>. ffmpeg, dependencies and the build are handled for you.</p>
         </li>
         <li>
-          <h3>Get the project and run the launcher</h3>
-          <p>Clone the repo, then double-click <code>server/start.bat</code>. From a terminal, the same thing is:</p>
+          <h3>Get the project and start the launcher</h3>
+          <p>Clone the repo, then run this in a terminal — VS Code's built-in terminal, Windows Terminal or Git Bash:</p>
           <div class="code">
             <pre><code>git clone https://github.com/rahulpanchal0106/spotify-jam.git
 cd spotify-jam
@@ -179,10 +179,22 @@ powershell -ExecutionPolicy Bypass -File server/start.ps1</code></pre>
 cd spotify-jam
 powershell -ExecutionPolicy Bypass -File server/start.ps1">Copy</button>
           </div>
+          <p style="margin-top:12px">Double-clicking <code>server/start.bat</code> also works, but only from File Explorer — inside an IDE a double-click just opens the file in the editor. The command above is the same thing.</p>
         </li>
         <li>
-          <h3>Finish the setup wizard</h3>
-          <p>Your browser opens <code>/setup</code>. Create a Spotify app, paste its Client ID and Secret, add the redirect URI shown on the page, and click <em>Log in to Spotify</em>. Credentials are saved to <code>server/.env</code> and applied without a restart.</p>
+          <h3>Create the Spotify app and paste the API credentials</h3>
+          <p>The server reads and controls playback through <strong>your own</strong> Spotify API app. Open <a href="https://developer.spotify.com/dashboard">developer.spotify.com/dashboard</a>, click <strong>Create app</strong>, and add this redirect URI exactly:</p>
+          <div class="code">
+            <pre><code>http://127.0.0.1:8080/auth/callback</code></pre>
+            <button class="copy" data-copy="http://127.0.0.1:8080/auth/callback">Copy</button>
+          </div>
+          <p style="margin-top:12px">Then open the app's <strong>Settings</strong>, copy the <strong>Client ID</strong> and <strong>Client Secret</strong>, and paste both into the wizard at <code>/setup</code>. It writes them to <code>server/.env</code> and applies them without a restart. There is no bundled key — without these two values Spotify rejects every request.</p>
+        </li>
+        <li>
+          <h3>Log in to Spotify</h3>
+          <p>Click <em>Log in to Spotify</em> in the wizard and approve the consent screen. By hand, the endpoint is <code>/auth/login</code> and needs the secret:</p>
+          <pre style="margin:12px 0 0"><code>http://127.0.0.1:8080/auth/login?key=&lt;JAM_SECRET&gt;</code></pre>
+          <p style="margin-top:12px">Open it <strong>on the laptop</strong>, not on a phone — Spotify only accepts plain-http callbacks on loopback. This is the step that links your Premium account and writes <code>server/.data/tokens.json</code>. Without it every API call answers <code>401 NOT_AUTHENTICATED</code>.</p>
         </li>
         <li>
           <h3>Share the join link</h3>
@@ -215,7 +227,7 @@ npm run dev</code></pre>
 npm install
 npm run dev">Copy</button>
         </div>
-        <p>Then open the login URL printed at startup — it already contains the secret. Full reference: <a href="https://github.com/rahulpanchal0106/spotify-jam/blob/main/server/README.md">server/README.md</a>.</p>
+        <p><code>server/.env.example</code> documents every variable; the three that must be filled are <code>JAM_SECRET</code>, <code>SPOTIFY_CLIENT_ID</code> and <code>SPOTIFY_CLIENT_SECRET</code>. Then log in with <code>/auth/login?key=&lt;JAM_SECRET&gt;</code> — the startup banner prints the URL with the secret already in it. Full reference: <a href="https://github.com/rahulpanchal0106/spotify-jam/blob/main/server/README.md">server/README.md</a>.</p>
       </details>
     </div>
   </section>
@@ -271,14 +283,14 @@ npm run dev">Copy</button>
   <section id="app">
     <div class="wrap">
       <h2>Install the app</h2>
-      <p class="sub">Android, arm64. The APK is signed and released on GitHub, so guests just download and install — no Expo Go, no Metro, no build tools.</p>
+      <p class="sub">Android, arm64. The signed APK is already published, so download it — nobody needs to build the app, and it needs no Expo Go or Metro.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/rahulpanchal0106/spotify-jam/releases/latest">Download the latest APK</a>
         <a class="btn ghost" href="https://github.com/rahulpanchal0106/spotify-jam/blob/main/mobile/RELEASE.md">Release notes &amp; signing</a>
       </div>
       <details>
-        <summary>Build the APK yourself</summary>
-        <p>Requires JDK 17, Android SDK 37 and Node 22. The script builds in a short temp directory because the workspace path is too long for CMake.</p>
+        <summary>Changing the app? Build the APK yourself (maintainers)</summary>
+        <p>Only needed if you edit the mobile code and want a new release — guests use the download above. Requires JDK 17, Android SDK 37 and Node 22. The script builds in a short temp directory because the workspace path is too long for CMake.</p>
         <div class="code">
           <pre><code>cd mobile
 bash scripts/build-apk.sh     # -> dist/spotify-jam-&lt;version&gt;-arm64.apk

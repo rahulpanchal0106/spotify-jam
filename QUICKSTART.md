@@ -1,30 +1,52 @@
 # Quick start
 
-## 1. Install the server (Windows, one click)
+## 1. Start the server
 
-1. Install [Node.js 18+](https://nodejs.org/).
-2. Double-click **`server/start.bat`**, or run:
+You need Node.js 18+, and a **Spotify API app** (Client ID + Secret) — step 2.
+Clone the repo and run the launcher in a terminal (VS Code terminal, Windows
+Terminal or Git Bash):
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File server/start.ps1
-   ```
+```bash
+git clone https://github.com/rahulpanchal0106/spotify-jam.git
+cd spotify-jam
+powershell -ExecutionPolicy Bypass -File server/start.ps1
+```
 
-It installs ffmpeg, writes `server/.env` with a new `JAM_SECRET`, builds the
-server, opens the **setup wizard** and then the public tunnel.
+Double-clicking `server/start.bat` also works from File Explorer, but a
+double-click **inside an IDE only opens the file in the editor** — use the
+command above there.
 
-In the wizard: create a Spotify app, paste the **Client ID** and **Secret**, add
-the redirect URI it shows, click **Log in to Spotify**. No `.env` editing, no
-login URL to copy.
-
-Same Wi-Fi only — skip the tunnel:
+The launcher installs ffmpeg if needed, writes `server/.env` with a new
+`JAM_SECRET`, builds the server, opens the **setup wizard** and then the public
+tunnel. Same Wi-Fi only, skip the tunnel:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File server/start.ps1 -Local
 ```
 
+## 2. Spotify credentials and login (both required)
+
+In the wizard at `/setup`:
+
+1. Open [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard),
+   create an app, and add the redirect URI it shows —
+   `http://127.0.0.1:8080/auth/callback`, character for character.
+2. Copy the app's **Client ID** and **Client Secret** into the wizard. They go to
+   `server/.env` and apply without a restart.
+3. Click **Log in to Spotify** and approve the consent screen.
+
+Step 3 is the actual Spotify connection. Without it every API call returns
+`401 NOT_AUTHENTICATED`. Doing it by hand means filling
+`SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` in `server/.env` (copy
+`server/.env.example`) and opening, on the laptop:
+
+```
+http://127.0.0.1:8080/auth/login?key=<JAM_SECRET>
+```
+
 Manual install: [`README.md` § Manual install](README.md#manual-install).
 
-## 2. Start a jam
+## 3. Start a jam
 
 | Situation | Command (in `server/`) |
 | --- | --- |
@@ -32,25 +54,17 @@ Manual install: [`README.md` § Manual install](README.md#manual-install).
 | Guest elsewhere | `npm run tunnel:apk` |
 | Stable URL | Named tunnel / Tailscale + `JOIN_ORIGIN` in `.env` |
 
-Open the link it prints, or scan the QR. Guests install the
-[latest APK](https://github.com/rahulpanchal0106/spotify-jam/releases/latest)
-first; the link carries the address and secret, so the app joins by itself.
+## 4. Guests join
+
+Install the [latest APK](https://github.com/rahulpanchal0106/spotify-jam/releases/latest)
+from the releases page — no Expo Go, no Metro, no build steps. Then open the link
+the server prints, or scan the QR; it carries the address and secret, so the app
+joins by itself.
 
 The laptop must stay on and the terminal open for the whole jam. Lower
 `STREAM_BITRATE` to `96k` if a guest stutters.
 
-## 3. Build and publish the app
-
-```bash
-cd mobile
-bash scripts/build-apk.sh        # -> dist/spotify-jam-<version>-arm64.apk
-bash scripts/publish-apk.sh      # -> permanent GitHub release link (--create-repo first time)
-```
-
-Bump `version` and `versionCode` in `mobile/app.json` before each release.
-
 ---
 
 - Endpoint, config and capture reference: [`server/README.md`](server/README.md)
-- Signing, toolchain, Android Studio: [`mobile/RELEASE.md`](mobile/RELEASE.md)
-- Never delete or commit `mobile/credentials/` — it is the signing key.
+- Changing the app (maintainers): [`mobile/RELEASE.md`](mobile/RELEASE.md)
