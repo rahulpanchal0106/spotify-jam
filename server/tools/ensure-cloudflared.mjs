@@ -55,9 +55,11 @@ export async function ensureCloudflared() {
 }
 
 // Allow `node tools/ensure-cloudflared.mjs` to be run on its own (postinstall).
-if (import.meta.url === `file://${process.argv[1]}`) {
-  ensureCloudflared().catch((err) => {
+if (process.argv[1] && process.argv[1].endsWith('ensure-cloudflared.mjs')) {
+  try {
+    await ensureCloudflared();
+  } catch (err) {
     console.error('[tunnel]', err instanceof Error ? err.message : err);
     process.exit(1);
-  });
+  }
 }
