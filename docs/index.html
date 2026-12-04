@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Spotify Jam — one laptop, everyone's phones</title>
+<meta name="description" content="Run a private Spotify Jam from your laptop: one host plays, every phone listens and controls. No listener cap, no cloud bill.">
+<style>
+  :root{
+    --bg:#0a0d0b;
+    --panel:#101613;
+    --line:#1f2a24;
+    --text:#e8f0ea;
+    --muted:#93a79b;
+    --accent:#1ed760;
+    --accent-ink:#04210f;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:
+      radial-gradient(900px 500px at 15% -10%, rgba(30,215,96,.16), transparent 60%),
+      radial-gradient(700px 450px at 95% 0%, rgba(30,215,96,.07), transparent 65%),
+      var(--bg);
+    color:var(--text);
+    font:16px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1040px;margin:0 auto;padding:0 22px}
+
+  header{position:sticky;top:0;z-index:10;backdrop-filter:blur(10px);background:rgba(10,13,11,.75);border-bottom:1px solid var(--line)}
+  .nav{display:flex;align-items:center;gap:22px;height:60px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.2px;color:var(--text)}
+  .brand:hover{text-decoration:none}
+  .dot{width:11px;height:11px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px rgba(30,215,96,.16)}
+  .nav nav{display:flex;gap:20px;margin-left:auto;font-size:14px}
+  .nav nav a{color:var(--muted)}
+  .nav nav a:hover{color:var(--text);text-decoration:none}
+  @media(max-width:720px){.nav nav{display:none}}
+
+  .hero{padding:76px 0 52px}
+  .kicker{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--panel)}
+  h1{font-size:clamp(34px,6vw,58px);line-height:1.05;letter-spacing:-1.6px;margin:20px 0 16px;font-weight:800}
+  h1 span{color:var(--accent)}
+  .lede{font-size:clamp(16px,2.1vw,19px);color:var(--muted);max-width:60ch;margin:0 0 28px}
+  .cta{display:flex;flex-wrap:wrap;gap:12px}
+  .btn{display:inline-flex;align-items:center;gap:9px;padding:13px 20px;border-radius:11px;font-weight:650;font-size:15px;border:1px solid transparent;transition:transform .12s ease,background .12s ease}
+  .btn:hover{text-decoration:none;transform:translateY(-1px)}
+  .btn.primary{background:var(--accent);color:var(--accent-ink)}
+  .btn.ghost{background:var(--panel);border-color:var(--line);color:var(--text)}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;font-size:12.5px;color:var(--muted)}
+  .meta span{border:1px solid var(--line);border-radius:7px;padding:4px 9px;background:rgba(16,22,19,.6)}
+
+  section{padding:52px 0;border-top:1px solid var(--line)}
+  h2{font-size:clamp(22px,3vw,28px);letter-spacing:-.5px;margin:0 0 6px}
+  .sub{color:var(--muted);margin:0 0 26px;max-width:68ch}
+
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+  .card h3{margin:0 0 6px;font-size:15px}
+  .card p{margin:0;color:var(--muted);font-size:14.5px}
+  .card .num{display:inline-flex;width:26px;height:26px;align-items:center;justify-content:center;border-radius:7px;background:rgba(30,215,96,.14);color:var(--accent);font-size:13px;font-weight:700;margin-bottom:12px}
+
+  ol.steps{list-style:none;counter-reset:s;padding:0;margin:0;display:grid;gap:12px}
+  ol.steps>li{counter-increment:s;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 20px 16px}
+  ol.steps>li::before{content:"Step " counter(s);display:block;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin-bottom:4px;font-weight:700}
+  ol.steps h3{margin:0 0 6px;font-size:16px}
+  ol.steps p{margin:0;color:var(--muted);font-size:14.5px}
+
+  .code{position:relative;margin:12px 0 0;background:#070a08;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .code pre{margin:0;padding:13px 92px 13px 14px;overflow-x:auto;font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;color:#cfe7d7}
+  .copy{position:absolute;top:8px;right:8px;font:12px/1 inherit;font-weight:600;padding:7px 10px;border-radius:7px;border:1px solid var(--line);background:#111a15;color:var(--muted);cursor:pointer}
+  .copy:hover{color:var(--text);border-color:#2c3d33}
+  .copy.ok{color:var(--accent);border-color:rgba(30,215,96,.5)}
+
+  table{width:100%;border-collapse:collapse;font-size:14.5px}
+  th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:600}
+  td:first-child{width:34%;color:var(--text);font-weight:600}
+  td{color:var(--muted)}
+  tr:last-child td{border-bottom:0}
+  .tablewrap{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel)}
+  .tablewrap table{font-size:14px}
+  code{font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;background:#070a08;border:1px solid var(--line);border-radius:5px;padding:1px 5px;color:#cfe7d7}
+
+  details{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-top:12px}
+  details+details{margin-top:10px}
+  summary{cursor:pointer;font-weight:650;font-size:15px}
+  summary::marker{color:var(--accent)}
+  details p,details ul{color:var(--muted);font-size:14.5px}
+  details ul{padding-left:20px}
+  details .code{margin-top:14px}
+
+  footer{border-top:1px solid var(--line);padding:34px 0 46px;color:var(--muted);font-size:13.5px}
+  footer .row{display:flex;flex-wrap:wrap;gap:18px;justify-content:space-between}
+  footer nav{display:flex;flex-wrap:wrap;gap:16px}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#top"><span class="dot"></span>Private Spotify Jam</a>
+    <nav>
+      <a href="#setup">Setup</a>
+      <a href="#options">Options</a>
+      <a href="#app">App</a>
+      <a href="#help">Troubleshooting</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <span class="kicker">Windows host · Android guests</span>
+    <h1>One laptop plays.<br><span>Everyone's phone</span> listens.</h1>
+    <p class="lede">
+      A private Spotify Jam you host yourself. Your Premium account plays on the
+      laptop, the server relays the audio and the controls, and every guest joins
+      from a link. No listener cap, no cloud bill, nothing stored.
+    </p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/rahulpanchal0106/spotify-jam/releases/latest">Download the app</a>
+      <a class="btn ghost" href="#setup">Set up the server</a>
+      <a class="btn ghost" href="https://github.com/rahulpanchal0106/spotify-jam">Source on GitHub</a>
+    </div>
+    <div class="meta">
+      <span>Node.js 18+</span>
+      <span>Windows 10 / 11</span>
+      <span>Spotify Premium on the host</span>
+      <span>~20 KB/s per listener</span>
+    </div>
+  </div>
+
+  <section>
+    <div class="wrap">
+      <h2>How it fits together</h2>
+      <p class="sub">The server has to stay on the laptop, because that is where the audio is captured. Sharing it over the internet is a tunnel, not a deployment.</p>
+      <div class="cards">
+        <div class="card">
+          <div class="num">1</div>
+          <h3>Host laptop</h3>
+          <p>Spotify Desktop plays as usual. The relay captures the default output with WASAPI loopback — no virtual cable, nothing re-routed.</p>
+        </div>
+        <div class="card">
+          <div class="num">2</div>
+          <h3>Relay server</h3>
+          <p>One Spotify poll serves everyone. One ffmpeg capture fans its audio out to every phone, so extra listeners cost no extra encoding.</p>
+        </div>
+        <div class="card">
+          <div class="num">3</div>
+          <h3>Guest phones</h3>
+          <p>The Android app opens a join link, mirrors now-playing and lets anyone search, queue, skip and control the jam.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="setup">
+    <div class="wrap">
+      <h2>Set up the server</h2>
+      <p class="sub">Four steps, about five minutes the first time. The launcher installs ffmpeg, builds, and opens a setup wizard — you never edit <code>.env</code> or copy a login URL by hand.</p>
+
+      <ol class="steps">
+        <li>
+          <h3>Install Node.js 18 or newer</h3>
+          <p>Only if it is not already on the machine: <a href="https://nodejs.org/">nodejs.org</a>. Everything else is handled for you.</p>
+        </li>
+        <li>
+          <h3>Get the project and run the launcher</h3>
+          <p>Clone the repo, then double-click <code>server/start.bat</code>. From a terminal, the same thing is:</p>
+          <div class="code">
+            <pre><code>git clone https://github.com/rahulpanchal0106/spotify-jam.git
+cd spotify-jam
+powershell -ExecutionPolicy Bypass -File server/start.ps1</code></pre>
+            <button class="copy" data-copy="git clone https://github.com/rahulpanchal0106/spotify-jam.git
+cd spotify-jam
+powershell -ExecutionPolicy Bypass -File server/start.ps1">Copy</button>
+          </div>
+        </li>
+        <li>
+          <h3>Finish the setup wizard</h3>
+          <p>Your browser opens <code>/setup</code>. Create a Spotify app, paste its Client ID and Secret, add the redirect URI shown on the page, and click <em>Log in to Spotify</em>. Credentials are saved to <code>server/.env</code> and applied without a restart.</p>
+        </li>
+        <li>
+          <h3>Share the join link</h3>
+          <p>The launcher opens the public tunnel and prints a join link plus QR code. Guests install the app, open the link, and they are in. Keep the terminal open for the whole jam.</p>
+        </li>
+      </ol>
+
+      <details>
+        <summary>Same Wi-Fi only (no tunnel)</summary>
+        <p>Skip cloudflared entirely — fastest and most private, but every phone must be on the same network.</p>
+        <div class="code">
+          <pre><code>powershell -ExecutionPolicy Bypass -File server/start.ps1 -Local</code></pre>
+          <button class="copy" data-copy="powershell -ExecutionPolicy Bypass -File server/start.ps1 -Local">Copy</button>
+        </div>
+        <p>If Windows Firewall asks, allow inbound TCP <strong>8080</strong> on private networks.</p>
+      </details>
+
+      <details>
+        <summary>Manual install (no launcher)</summary>
+        <ul>
+          <li>Install Node.js 18+ and ffmpeg (on <code>PATH</code>, or set <code>FFMPEG_PATH</code>).</li>
+          <li>Copy <code>server/.env.example</code> to <code>server/.env</code> and fill in <code>JAM_SECRET</code>, <code>SPOTIFY_CLIENT_ID</code>, <code>SPOTIFY_CLIENT_SECRET</code>.</li>
+          <li>Add <code>http://127.0.0.1:8080/auth/callback</code> to the Spotify app's redirect URIs.</li>
+        </ul>
+        <div class="code">
+          <pre><code>cd server
+npm install
+npm run dev</code></pre>
+          <button class="copy" data-copy="cd server
+npm install
+npm run dev">Copy</button>
+        </div>
+        <p>Then open the login URL printed at startup — it already contains the secret. Full reference: <a href="https://github.com/rahulpanchal0106/spotify-jam/blob/main/server/README.md">server/README.md</a>.</p>
+      </details>
+    </div>
+  </section>
+
+  <section id="options">
+    <div class="wrap">
+      <h2>Pick what fits your jam</h2>
+      <p class="sub">Every row below is a supported path, not a workaround. Defaults are fine for most groups.</p>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>You want</th><th>Use this</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Group on the same Wi-Fi</td>
+              <td><code>server/start.ps1 -Local</code>, or <code>npm run dev</code> in <code>server/</code>. Lowest latency, no public URL.</td>
+            </tr>
+            <tr>
+              <td>Guest somewhere else</td>
+              <td><code>npm run tunnel:apk</code> — one quick tunnel on 8080, prints a join link and QR that works on mobile data.</td>
+            </tr>
+            <tr>
+              <td>A link that never changes</td>
+              <td>Named Cloudflare tunnel or Tailscale, then set <code>JOIN_ORIGIN</code> in <code>server/.env</code>. Quick-tunnel URLs rotate every run.</td>
+            </tr>
+            <tr>
+              <td>Better audio fidelity</td>
+              <td><code>STREAM_BITRATE=256k</code> (default <code>160k</code>). Costs more upload per listener.</td>
+            </tr>
+            <tr>
+              <td>Choppy audio for a guest</td>
+              <td>Drop to <code>STREAM_BITRATE=96k</code>. The host's upload is almost always the limit.</td>
+            </tr>
+            <tr>
+              <td>Loopback capture fails</td>
+              <td><code>AUDIO_SOURCE=device</code> plus a virtual cable (VB-CABLE). Fallback only; loopback needs no setup.</td>
+            </tr>
+            <tr>
+              <td>Fewer Spotify requests</td>
+              <td>Raise <code>POLL_INTERVAL_MS</code> from <code>2000</code>. Keep it at 1000 or above — Spotify rate-limits per app.</td>
+            </tr>
+            <tr>
+              <td>Pin control to the laptop</td>
+              <td><code>SPOTIFY_DEVICE_ID</code>, so playback never jumps to a phone or TV.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="app">
+    <div class="wrap">
+      <h2>Install the app</h2>
+      <p class="sub">Android, arm64. The APK is signed and released on GitHub, so guests just download and install — no Expo Go, no Metro, no build tools.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/rahulpanchal0106/spotify-jam/releases/latest">Download the latest APK</a>
+        <a class="btn ghost" href="https://github.com/rahulpanchal0106/spotify-jam/blob/main/mobile/RELEASE.md">Release notes &amp; signing</a>
+      </div>
+      <details>
+        <summary>Build the APK yourself</summary>
+        <p>Requires JDK 17, Android SDK 37 and Node 22. The script builds in a short temp directory because the workspace path is too long for CMake.</p>
+        <div class="code">
+          <pre><code>cd mobile
+bash scripts/build-apk.sh     # -> dist/spotify-jam-&lt;version&gt;-arm64.apk
+bash scripts/publish-apk.sh   # -> permanent GitHub release link</code></pre>
+          <button class="copy" data-copy="cd mobile
+bash scripts/build-apk.sh
+bash scripts/publish-apk.sh">Copy</button>
+        </div>
+        <p>Bump <code>version</code> and <code>versionCode</code> in <code>mobile/app.json</code> before each release. Keep <code>mobile/credentials/</code> — updates must be signed with the same key.</p>
+      </details>
+    </div>
+  </section>
+
+  <section id="help">
+    <div class="wrap">
+      <h2>When something breaks</h2>
+      <p class="sub">The five that actually happen. Everything else is in the server reference.</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Symptom</th><th>Fix</th></tr></thead>
+          <tbody>
+            <tr><td>Redirect URI error on login</td><td>The dashboard URL must match exactly: <code>http://127.0.0.1:8080/auth/callback</code>. Changing <code>PORT</code> means changing it too.</td></tr>
+            <tr><td>401 / not logged in</td><td>Open the login link on the laptop, not on a phone. Tokens live on the host only.</td></tr>
+            <tr><td>Controls do nothing</td><td>The host account needs Spotify Premium. Start a track in Spotify Desktop first so there is an active device.</td></tr>
+            <tr><td>Guest hears nothing</td><td>Check <code>GET /api/stream/status</code>. With loopback, make sure a default playback device exists and something is playing.</td></tr>
+            <tr><td>Stream won't start</td><td>ffmpeg missing → set <code>FFMPEG_PATH</code>. Loopback unsupported on that device → switch to <code>AUDIO_SOURCE=device</code>.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap row">
+    <div>Private Spotify Jam — self-hosted, single host, unlimited listeners.</div>
+    <nav>
+      <a href="https://github.com/rahulpanchal0106/spotify-jam#readme">README</a>
+      <a href="https://github.com/rahulpanchal0106/spotify-jam/blob/main/QUICKSTART.md">Quick start</a>
+      <a href="https://github.com/rahulpanchal0106/spotify-jam/blob/main/server/README.md">Server reference</a>
+      <a href="https://github.com/rahulpanchal0106/spotify-jam/releases">Releases</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll('.copy').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var text = btn.getAttribute('data-copy') || '';
+      var done = function () {
+        var old = btn.textContent;
+        btn.textContent = 'Copied';
+        btn.classList.add('ok');
+        setTimeout(function () { btn.textContent = old; btn.classList.remove('ok'); }, 1400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, function () {});
+      } else {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); done(); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+    });
+  });
+</script>
+</body>
+</html>

@@ -1,70 +1,56 @@
 # Quick start
 
-## 0. Install the server (Windows, one click)
+## 1. Install the server (Windows, one click)
 
-1. [Install Node.js 18+](https://nodejs.org/) if you do not have it.
-2. Double-click **`server/start.bat`** (or run
-   `powershell -ExecutionPolicy Bypass -File server/start.ps1`).
+1. Install [Node.js 18+](https://nodejs.org/).
+2. Double-click **`server/start.bat`**, or run:
 
-It installs ffmpeg, installs dependencies, builds the server, opens a **setup
-wizard in your browser**, and then opens the public tunnel. In the wizard you
-create a Spotify app, paste its **Client ID** and **Secret**, and click **Log in
-to Spotify** — no `.env` editing and no copying login URLs.
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File server/start.ps1
+   ```
 
-Add `-Local` to skip the tunnel (same Wi-Fi only):
+It installs ffmpeg, writes `server/.env` with a new `JAM_SECRET`, builds the
+server, opens the **setup wizard** and then the public tunnel.
+
+In the wizard: create a Spotify app, paste the **Client ID** and **Secret**, add
+the redirect URI it shows, click **Log in to Spotify**. No `.env` editing, no
+login URL to copy.
+
+Same Wi-Fi only — skip the tunnel:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File server/start.ps1 -Local
 ```
 
-## 1. Start a jam (same Wi-Fi)
+Manual install: [`README.md` § Manual install](README.md#manual-install).
 
-```bash
-cd server
-npm run dev
-```
+## 2. Start a jam
 
-Open the link it prints, or scan the QR.
+| Situation | Command (in `server/`) |
+| --- | --- |
+| Same Wi-Fi | `npm run dev` |
+| Guest elsewhere | `npm run tunnel:apk` |
+| Stable URL | Named tunnel / Tailscale + `JOIN_ORIGIN` in `.env` |
 
-## 2. Start a jam (guest is elsewhere)
+Open the link it prints, or scan the QR. Guests install the
+[latest APK](https://github.com/rahulpanchal0106/spotify-jam/releases/latest)
+first; the link carries the address and secret, so the app joins by itself.
 
-```bash
-cd server
-npm run tunnel:apk
-```
+The laptop must stay on and the terminal open for the whole jam. Lower
+`STREAM_BITRATE` to `96k` if a guest stutters.
 
-Send the guest the link it prints. Keeps working while the command runs.
-
-## 3. Build the app
-
-```bash
-cd mobile
-bash scripts/build-apk.sh
-```
-
-APK lands in `mobile/dist/`.
-
-## 4. Share a permanent install link
+## 3. Build and publish the app
 
 ```bash
 cd mobile
-bash scripts/publish-apk.sh
+bash scripts/build-apk.sh        # -> dist/spotify-jam-<version>-arm64.apk
+bash scripts/publish-apk.sh      # -> permanent GitHub release link (--create-repo first time)
 ```
 
-Prints a GitHub download link that never expires. First time only: add
-`--create-repo`.
-
-## 5. Update the app
-
-1. In `mobile/app.json`, bump `version` and `versionCode`.
-2. Run step 3.
-3. Run step 4.
+Bump `version` and `versionCode` in `mobile/app.json` before each release.
 
 ---
 
-**Rules of thumb**
-
-- No limit on listeners: share the join link with the whole group.
-- The laptop must be running for a jam. Only the app download is permanent.
-- `mobile/credentials/` = signing key. Never delete, never commit.
-- Build details and Android Studio: [`mobile/RELEASE.md`](mobile/RELEASE.md).
+- Endpoint, config and capture reference: [`server/README.md`](server/README.md)
+- Signing, toolchain, Android Studio: [`mobile/RELEASE.md`](mobile/RELEASE.md)
+- Never delete or commit `mobile/credentials/` — it is the signing key.
