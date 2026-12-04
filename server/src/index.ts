@@ -71,7 +71,10 @@ async function main(): Promise<void> {
       if (!res.headersSent) res.status(503).json({ error: err instanceof Error ? err.message : 'Audio capture failed', code: 'STREAM_UNAVAILABLE' });
     });
   });
-  app.get('/hls/:name', requireJamSecret, (req, res) => {
+  // Segments are fetched by the media player, which cannot attach the jam secret
+  // to those requests, so they are served without it (the playlist URL carries
+  // the secret and is the only entry point).
+  app.get('/hls/:name', (req, res) => {
     const name = path.basename(String(req.params.name));
     void relay.ensureCapture().then(() => relay.handleFile(req, res, path.join(relay.hlsDir, name))).catch((err) => {
       if (!res.headersSent) res.status(503).json({ error: err instanceof Error ? err.message : 'Audio capture failed', code: 'STREAM_UNAVAILABLE' });

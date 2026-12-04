@@ -8,7 +8,7 @@ function num(raw: string | undefined, fallback: number): number {
 }
 
 const PORT = num(process.env.PORT, 8080);
-const HOST = process.env.HOST?.trim() || '127.0.0.1';
+const HOST = process.env.HOST?.trim() || '0.0.0.0';
 
 /**
  * Spotify permits plain `http://` redirect URIs only for loopback addresses,

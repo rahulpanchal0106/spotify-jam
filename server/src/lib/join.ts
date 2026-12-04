@@ -43,7 +43,13 @@ function cleanOrigin(value: unknown): string {
  */
 function readTunnelFile(): TunnelInfo {
   try {
-    const parsed = JSON.parse(fs.readFileSync(config.tunnelFile, 'utf8')) as TunnelInfo;
+    const parsed = JSON.parse(fs.readFileSync(config.tunnelFile, 'utf8')) as TunnelInfo & { updatedAt?: string };
+    // A tunnel file left behind by a crashed tunnel run points at a dead origin.
+    // Only trust one that has been refreshed recently (tunnel.mjs rewrites it).
+    if (parsed.updatedAt) {
+      const age = Date.now() - new Date(parsed.updatedAt).getTime();
+      if (!Number.isFinite(age) || age > 2 * 60 * 1000) return {};
+    }
     return { apiOrigin: cleanOrigin(parsed.apiOrigin), expoOrigin: cleanOrigin(parsed.expoOrigin) };
   } catch {
     return {};
