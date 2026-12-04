@@ -243,7 +243,7 @@ export function apiRouter(
 
       // Spotify applies player commands asynchronously; a short pause makes the
       // returned snapshot reflect the command that was just issued.
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await new Promise((resolve) => setTimeout(resolve, 80));
       let state: unknown = null;
       try {
         state = await fetchNowPlaying(spotify);
