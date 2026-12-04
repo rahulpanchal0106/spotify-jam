@@ -39,27 +39,32 @@ function ffmpegArgs(inputArgs: string[], bitrate: string, playlistPath: string, 
     '-loglevel',
     'error',
     '-nostdin',
-    '-fflags',
-    'nobuffer',
-    '-flags',
-    'low_delay',
-    '-max_delay',
-    '0',
+    // Let ffmpeg buffer the captured PCM instead of demanding zero latency:
+    // under load the WASAPI pipe delivers jittery bursts, and forcing
+    // nobuffer/low_delay made ffmpeg drop frames and emit short segments.
     ...inputArgs,
     '-ac',
     '2',
+    // Keep the encoder's timeline continuous across the captured stream so
+    // segments stitch seamlessly instead of clicking at every boundary.
+    '-af',
+    'aresample=async=1:first_pts=0',
     '-c:a',
     'aac',
     '-b:a',
     bitrate,
+    '-muxdelay',
+    '0',
+    '-muxpreload',
+    '0',
     '-f',
     'hls',
     '-hls_time',
     '2',
     '-hls_list_size',
-    '6',
+    '15',
     '-hls_flags',
-    'delete_segments+omit_endlist+independent_segments',
+    'delete_segments+omit_endlist+independent_segments+program_date_time',
     '-hls_segment_filename',
     segmentPath,
     playlistPath,
@@ -193,11 +198,19 @@ export class AudioRelay {
         : ext === '.ts'
           ? 'video/mp2t'
           : 'application/octet-stream';
+    // Read the whole file into memory first so a phone never receives a
+    // half-written playlist/segment while ffmpeg is updating it.
+    let data: Buffer;
+    try {
+      data = fs.readFileSync(filePath);
+    } catch {
+      if (!res.headersSent) res.status(404).json({ error: 'Not ready', code: 'STREAM_UNAVAILABLE' });
+      return;
+    }
     res.setHeader('Content-Type', type);
     res.setHeader('Cache-Control', 'no-store');
-    res.sendFile(filePath, (err) => {
-      if (err && !res.headersSent) res.status(500).end();
-    });
+    res.setHeader('Content-Length', String(data.length));
+    res.status(200).send(data);
   }
 
   async handle(_req: Request, res: Response): Promise<void> {
@@ -247,14 +260,14 @@ export class AudioRelay {
         this.stderr = `${this.stderr}${text}`.slice(-4000);
       });
       helper = loopback.helper;
-      inputArgs = ['-f', 's16le', '-ar', String(loopback.sampleRate), '-ac', '2', '-i', 'pipe:0'];
+      inputArgs = ['-thread_queue_size', '1024', '-f', 's16le', '-ar', String(loopback.sampleRate), '-ac', '2', '-i', 'pipe:0'];
       description = 'default playback device (WASAPI loopback)';
     } else {
       const device = config.audio.device;
       if (!device) {
         throw new Error('AUDIO_DEVICE_NAME is empty — set it in server/.env, or use AUDIO_SOURCE=loopback.');
       }
-      inputArgs = ['-f', 'dshow', '-audio_buffer_size', '100', '-i', `audio=${device}`];
+      inputArgs = ['-thread_queue_size', '1024', '-f', 'dshow', '-audio_buffer_size', '200', '-i', `audio=${device}`];
       description = `"${device}"`;
     }
 
@@ -306,7 +319,17 @@ export class AudioRelay {
 
       const poll = setInterval(() => {
         if (live) return;
+        // Wait until the playlist holds a few segments so the phone starts
+        // with a hold-back margin instead of at the live edge (which makes
+        // ExoPlayer chase the edge and stutter).
         if (fs.existsSync(this.playlistPath)) {
+          try {
+            const text = fs.readFileSync(this.playlistPath, 'utf8');
+            const segments = (text.match(/#EXTINF/g) ?? []).length;
+            if (segments < 4) return;
+          } catch {
+            return;
+          }
           live = true;
           clearInterval(poll);
           clearTimeout(timer);

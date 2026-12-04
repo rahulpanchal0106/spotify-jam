@@ -102,20 +102,57 @@ public static class WasapiLoopback
         if (hr < 0) throw new COMException("WASAPI: " + what + " failed", hr);
     }
 
-    static short ReadSample(byte[] buffer, int offset, bool isFloat)
+    // containerBytes = bytes per sample in the captured buffer (from nBlockAlign).
+    // validBits    = wBitsPerSample (the meaningful bits, may be < container*8).
+    static short ReadSample(byte[] buffer, int offset, bool isFloat, int containerBytes, int validBits)
     {
-        if (!isFloat) return BitConverter.ToInt16(buffer, offset);
-        float value = BitConverter.ToSingle(buffer, offset);
-        if (value > 1f) value = 1f;
-        else if (value < -1f) value = -1f;
-        return (short)Math.Round(value * 32767f);
+        if (isFloat)
+        {
+            float value = BitConverter.ToSingle(buffer, offset);
+            if (value > 1f) value = 1f;
+            else if (value < -1f) value = -1f;
+            return (short)Math.Round(value * 32767f);
+        }
+        if (validBits == 16)
+        {
+            // 16-bit PCM (container is usually 2 bytes; tolerate larger).
+            return BitConverter.ToInt16(buffer, offset);
+        }
+        if (validBits == 24)
+        {
+            // 24-bit signed little-endian PCM: the 3 meaningful bytes are in
+            // the low part of the container (3- or 4-byte). Sign-extend then
+            // scale to 16-bit by dropping the low 8 bits.
+            int value = buffer[offset] | (buffer[offset + 1] << 8) | (buffer[offset + 2] << 16);
+            if ((value & 0x800000) != 0) value |= unchecked((int)0xFF000000);
+            return (short)(value >> 8);
+        }
+        if (validBits == 32)
+        {
+            int value = BitConverter.ToInt32(buffer, offset);
+            return (short)(value >> 16);
+        }
+        if (validBits == 20 || validBits == 28)
+        {
+            // 20/28-bit PCM in a 4-byte container: read low 3/4 bytes.
+            int value = (containerBytes >= 4)
+                ? BitConverter.ToInt32(buffer, offset)
+                : (buffer[offset] | (buffer[offset + 1] << 8) | (buffer[offset + 2] << 16));
+            int shift = containerBytes * 8 - validBits;
+            value >>= shift;
+            int signShift = 32 - validBits;
+            value = (value << signShift) >> signShift;
+            int to16 = validBits - 16;
+            return (short)(value >> (to16 > 0 ? to16 : 0));
+        }
+        return 0;
     }
 
     // The audio engine hands out its own mix format (usually float32). The phone
     // only needs plain stereo s16, so this flattens to the first two channels.
-    static void Convert(IntPtr data, int frames, int channels, bool isFloat, byte[] destination)
+    static void Convert(IntPtr data, int frames, int channels, bool isFloat, int containerBytes, int validBits, byte[] destination)
     {
-        int bytesPerSample = isFloat ? 4 : 2;
+        int bytesPerSample = isFloat ? 4 : containerBytes;
         int sourceLength = frames * channels * bytesPerSample;
         if (scratch == null || scratch.Length < sourceLength)
         {
@@ -127,9 +164,9 @@ public static class WasapiLoopback
         for (int frame = 0; frame < frames; frame++)
         {
             int baseIndex = frame * channels * bytesPerSample;
-            short left = ReadSample(scratch, baseIndex, isFloat);
+            short left = ReadSample(scratch, baseIndex, isFloat, bytesPerSample, validBits);
             short right = channels > 1
-                ? ReadSample(scratch, baseIndex + bytesPerSample, isFloat)
+                ? ReadSample(scratch, baseIndex + bytesPerSample, isFloat, bytesPerSample, validBits)
                 : left;
             destination[outIndex++] = (byte)(left & 0xFF);
             destination[outIndex++] = (byte)((left >> 8) & 0xFF);
@@ -164,8 +201,18 @@ public static class WasapiLoopback
             isFloat = subFormatHead[0] == 0x03;
         }
 
+        int containerBytes = (format.nChannels > 0 && format.nBlockAlign > 0)
+            ? (int)(format.nBlockAlign / format.nChannels)
+            : (format.wBitsPerSample / 8);
+        if (containerBytes < 1) containerBytes = (format.wBitsPerSample / 8);
+        if (containerBytes < 1) containerBytes = 2;
+
         bool supported = (isFloat && format.wBitsPerSample == 32)
-                      || (!isFloat && format.wBitsPerSample == 16);
+                      || (!isFloat && (format.wBitsPerSample == 16
+                                    || format.wBitsPerSample == 20
+                                    || format.wBitsPerSample == 24
+                                    || format.wBitsPerSample == 28
+                                    || format.wBitsPerSample == 32));
         if (!supported)
         {
             Console.Error.WriteLine("UNSUPPORTED tag=" + format.wFormatTag +
@@ -174,7 +221,9 @@ public static class WasapiLoopback
         }
 
         Guid session = Guid.Empty;
-        Check(client.Initialize(SHARED, LOOPBACK, 0, 0, formatPointer, ref session),
+        // A larger capture buffer (100 ms) absorbs bursts when the helper
+        // thread is delayed by a busy CPU instead of overflowing WASAPI.
+        Check(client.Initialize(SHARED, LOOPBACK, 1000000, 0, formatPointer, ref session),
               "Initialize(loopback)");
 
         object captureObject;
@@ -213,7 +262,7 @@ public static class WasapiLoopback
                     stdout.Flush();
                     lastWrite = clock.ElapsedMilliseconds;
                 }
-                Thread.Sleep(5);
+                Thread.Sleep(2);
                 continue;
             }
 
@@ -239,7 +288,7 @@ public static class WasapiLoopback
                 }
                 else
                 {
-                    Convert(data, (int)frames, channels, isFloat, pcm);
+                    Convert(data, (int)frames, channels, isFloat, containerBytes, format.wBitsPerSample, pcm);
                 }
 
                 capture.ReleaseBuffer(frames);

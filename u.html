@@ -1,0 +1,8 @@
+<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<video id="v" controls autoplay style="width:100%"></video>
+<script>
+    const v = document.getElementById('v');
+    const src = 'http://127.0.0.1:8080/hls/playlist.m3u8?key=196afad99c3744a66d3bdf924d2e713974a46661451c4bc1';
+    if (Hls.isSupported()) { const h = new Hls(); h.loadSource(src); h.attachMedia(v); }
+    else v.src = src;
+</script>

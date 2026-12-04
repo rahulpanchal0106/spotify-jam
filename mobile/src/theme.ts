@@ -1,11 +1,11 @@
 export const colors = {
-  bg: '#0a0a0c',
-  card: '#17171b',
-  cardAlt: '#202027',
-  text: '#f4f4f6',
-  dim: '#93939e',
+  bg: '#121212',
+  card: '#181818',
+  cardAlt: '#282828',
+  text: '#FFFFFF',
+  dim: '#B3B3B3',
   accent: '#1DB954',
-  border: '#2a2a32',
+  border: '#282828',
   danger: '#ff5f5f',
 };
 
@@ -18,7 +18,7 @@ export const spacing = {
 };
 
 export const radius = {
-  sm: 8,
-  md: 14,
-  lg: 22,
+  sm: 4,
+  md: 8,
+  lg: 12,
 };

@@ -55,6 +55,7 @@ const API_HOST = '0.0.0.0';
 
 const children = [];
 let shuttingDown = false;
+let tunnelHeartbeat = null;
 
 function log(...args) {
   console.log('[tunnel]', ...args);
@@ -235,6 +236,10 @@ function shutdown(code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
 
+  if (tunnelHeartbeat) {
+    clearInterval(tunnelHeartbeat);
+    tunnelHeartbeat = null;
+  }
   for (const child of children) {
     if (!child.pid || child.killed) continue;
     if (windows) spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
@@ -278,6 +283,10 @@ async function main() {
 
   // Written before the server boots so its own banner shows the public links.
   writeTunnelFile(apiOrigin, expoOrigin);
+  // Keep the file fresh so a server started later can tell a live tunnel from a
+  // stale one left behind by a crashed run.
+  tunnelHeartbeat = setInterval(() => writeTunnelFile(apiOrigin, expoOrigin), 30_000);
+  tunnelHeartbeat.unref();
   await startApiServer();
 
   const secret = process.env.JAM_SECRET ?? '';
