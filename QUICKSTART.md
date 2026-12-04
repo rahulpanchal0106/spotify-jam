@@ -2,6 +2,10 @@
 
 ## 1. Start the server
 
+Specs in short: Windows 10/11 64-bit, 2 cores and 4 GB RAM minimum (4 cores / 8 GB
+is comfortable), ~400 MB free disk, and 2 Mbps of upload for a handful of phones —
+about 20 KB/s per listener at `160k`. Guests need no Spotify account.
+
 You need Node.js 18+, and a **Spotify API app** (Client ID + Secret) — step 2.
 Clone the repo and run the launcher in a terminal (VS Code terminal, Windows
 Terminal or Git Bash):

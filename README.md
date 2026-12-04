@@ -4,12 +4,13 @@ One laptop plays Spotify Premium; everyone's phone listens to the same audio and
 controls the same queue. Self-hosted, no listener cap, no cloud bill, nothing
 stored — the server captures the host's own output and relays it live.
 
+[![Website](https://img.shields.io/badge/website-live-1ed760?logo=githubpages&logoColor=white)](https://rahulpanchal0106.github.io/spotify-jam/)
 [![Download APK](https://img.shields.io/badge/download-APK-1ed760?logo=android&logoColor=white)](https://github.com/rahulpanchal0106/spotify-jam/releases/latest)
 [![Windows](https://img.shields.io/badge/host-Windows%2010%2F11-0078d4?logo=windows&logoColor=white)](QUICKSTART.md)
 [![Node](https://img.shields.io/badge/node-%E2%89%A518.17-339933?logo=node.js&logoColor=white)](server/package.json)
 [![Quick start](https://img.shields.io/badge/5--minute-setup-1a1a1a)](QUICKSTART.md)
 
-**[Website](docs/index.html)** · **[Quick start](QUICKSTART.md)** · **[Server reference](server/README.md)** · **[Releases](https://github.com/rahulpanchal0106/spotify-jam/releases)**
+**[Website](https://rahulpanchal0106.github.io/spotify-jam/)** · **[Quick start](QUICKSTART.md)** · **[Server reference](server/README.md)** · **[Releases](https://github.com/rahulpanchal0106/spotify-jam/releases)**
 
 ## What you need
 
@@ -20,9 +21,24 @@ stored — the server captures the host's own output and relays it live.
   [Developer Dashboard](https://developer.spotify.com/dashboard). Its **Client ID**
   and **Client Secret** are what let the server read and control playback. There is
   no shared/bundled key: without your own, nothing works.
-- Guests: Android, arm64. The signed APK is on the
-  [releases page](https://github.com/rahulpanchal0106/spotify-jam/releases/latest) —
-  nobody has to build anything.
+- Guests: Android 8.0+ on arm64, no Spotify account needed. The signed APK is on
+  the [releases page](https://github.com/rahulpanchal0106/spotify-jam/releases/latest)
+  — nobody has to build anything.
+
+### Machine specs
+
+|  | Minimum | Comfortable |
+| --- | --- | --- |
+| Host OS | Windows 10, 64-bit | Windows 11, 64-bit |
+| CPU | any 2-core x64 (2015 or newer) | 4 cores+, recent i5 / Ryzen 5 |
+| Memory | 4 GB total (relay + ffmpeg ≈ 200–300 MB) | 8 GB |
+| Free disk | ~400 MB | 1 GB on an SSD |
+| Upload | 2 Mbps up (≈ 8 listeners at `160k`) | 10 Mbps up, wired or 5 GHz |
+| Node.js | 18.17 | 20 LTS or newer |
+| Power | plugged in, sleep off for the jam | Ethernet to the router |
+
+The laptop only encodes one MP3 stream no matter how many guests join; the real
+limit is upload, at roughly 20 KB/s per listener when `STREAM_BITRATE=160k`.
 
 ## 1. Install the server (Windows, one click)
 

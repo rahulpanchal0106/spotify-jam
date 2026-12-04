@@ -104,6 +104,7 @@
   <div class="wrap nav">
     <a class="brand" href="#top"><span class="dot"></span>Private Spotify Jam</a>
     <nav>
+      <a href="#specs">Specs</a>
       <a href="#setup">Setup</a>
       <a href="#options">Options</a>
       <a href="#app">App</a>
@@ -155,6 +156,32 @@
           <p>The Android app opens a join link, mirrors now-playing and lets anyone search, queue, skip and control the jam.</p>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section id="specs">
+    <div class="wrap">
+      <h2>What it needs to run</h2>
+      <p class="sub">The server is one Node process plus one MP3 encode, so the laptop does not need to be fast — it needs a usable upload, Spotify Premium on the host account, and to stay awake for the whole jam.</p>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th></th><th>Minimum</th><th>Comfortable</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Host OS</td><td>Windows 10, 64-bit</td><td>Windows 11, 64-bit</td></tr>
+            <tr><td>CPU</td><td>Any 2-core x64 (roughly 2015 or newer)</td><td>4 cores or more, recent i5 / Ryzen 5</td></tr>
+            <tr><td>Memory</td><td>4 GB total; the relay plus ffmpeg sit around 200–300 MB</td><td>8 GB</td></tr>
+            <tr><td>Free disk</td><td>~400 MB (Node.js, ffmpeg, dependencies, build)</td><td>1 GB on an SSD</td></tr>
+            <tr><td>Upload speed</td><td>2 Mbps up — about 8 listeners at <code>160k</code></td><td>10 Mbps up or better, wired or 5 GHz Wi-Fi</td></tr>
+            <tr><td>Node.js</td><td>18.17</td><td>20 LTS or newer</td></tr>
+            <tr><td>Spotify</td><td>Premium on the host account</td><td>Desktop app open, so there is always an active device</td></tr>
+            <tr><td>Guest phone</td><td>Android 8.0+, arm64, ~20 KB/s down</td><td>Android 12+, headphones</td></tr>
+            <tr><td>Power</td><td>Plugged in, sleep disabled for the jam</td><td>Ethernet to the router</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="sub" style="margin:18px 0 0">Guests need no Spotify account and no Spotify app — their phone only receives the audio and sends commands to the host account. Bandwidth is per listener: 160k ≈ 20 KB/s, so five phones use about 0.8 Mbps of upload and ten about 1.6 Mbps. Drop to <code>96k</code> for a dozen listeners on a weak line.</p>
     </div>
   </section>
 
