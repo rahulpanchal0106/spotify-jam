@@ -41,7 +41,7 @@ export interface Connection {
   secret: string;
 }
 
-export type ControlAction = 'play' | 'pause' | 'next' | 'previous';
+export type ControlAction = 'play' | 'pause' | 'next' | 'previous' | 'seekForward' | 'seekBackward' | 'playTrack' | 'shuffle' | 'repeat';
 
 export function normaliseBaseUrl(raw: string): string {
   let value = raw.trim();
@@ -150,10 +150,22 @@ export const jam = {
   queue: (conn: Connection) => request<QueuePayload>(conn, '/api/queue'),
   search: (conn: Connection, query: string) =>
     request<{ tracks: Track[] }>(conn, `/api/search?q=${encodeURIComponent(query)}`),
-  control: (conn: Connection, action: ControlAction) =>
+  control: (conn: Connection, action: ControlAction, extra?: Record<string, unknown>) =>
     request<{ ok: boolean }>(conn, '/api/controls', {
       method: 'POST',
-      body: JSON.stringify({ action }),
+      body: JSON.stringify(
+        extra ? { action, ...extra } : { action },
+      ),
+    }),
+  seek: (conn: Connection, positionMs: number) =>
+    request<{ ok: boolean }>(conn, '/api/controls', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'seek', positionMs }),
+    }),
+  playTrack: (conn: Connection, uri: string) =>
+    request<{ ok: boolean }>(conn, '/api/controls', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'playTrack', uri }),
     }),
   enqueue: (conn: Connection, uri: string) =>
     request<{ added: string[]; failed: { uri: string; error: string }[] }>(conn, '/api/queue', {

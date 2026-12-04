@@ -5,8 +5,6 @@ import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-nati
 import { jam, parseJoinUrl, streamUrl, type Connection, type ControlAction, type NowPlaying } from './src/api';
 import {
   NowPlayingScreen,
-  QueueScreen,
-  SearchScreen,
   SettingsScreen,
   SetupScreen,
   type AudioControls,
@@ -15,13 +13,11 @@ import { colors, spacing } from './src/theme';
 import { loadConnection, saveConnection, useJamSocket, useNow } from './src/useJam';
 import { Spinner } from './src/ui';
 
-type Tab = 'now' | 'search' | 'queue' | 'settings';
+type Tab = 'now' | 'settings';
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'now', label: 'Now' },
-  { id: 'search', label: 'Search' },
-  { id: 'queue', label: 'Queue' },
-  { id: 'settings', label: 'Setup' },
+const TABS: { id: Tab; icon: string; label: string }[] = [
+  { id: 'now', icon: '🏠', label: 'Now' },
+  { id: 'settings', icon: '⚙', label: 'Setup' },
 ];
 
 export default function App() {
@@ -117,12 +113,18 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   // so the player stayed stuck buffering and stuttered/speeded up to catch up.
   const player = useAudioPlayer(
     { uri: streamUrl(conn) },
-    { preferredForwardBufferDuration: 3.0 },
+    // A larger forward buffer smooths over PC-side jitter and segment
+    // boundary gaps; 8 s is a good trade-off between stability and latency.
+    { preferredForwardBufferDuration: 8.0, updateInterval: 250 },
   );
   const status = useAudioPlayerStatus(player);
 
   useEffect(() => {
-    setAudioModeAsync({ playsInSilentMode: true }).catch(() => {
+    setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: true,
+      interruptionMode: 'doNotMix',
+    }).catch(() => {
       /* older builds may not support the option */
     });
   }, []);
@@ -131,6 +133,21 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   useEffect(() => {
     player.play();
   }, [player]);
+
+  // Keep playback alive in the background (lock screen / minimized). Without
+  // this the OS suspends the audio after a short grace period.
+  useEffect(() => {
+    try {
+      (player as any).setActiveForLockScreen(true, {
+        title: state?.track?.name ?? 'Spotify Jam',
+        artist: state?.track?.artists?.join(', ') ?? 'Host',
+        albumTitle: state?.track?.album,
+        artworkUrl: state?.track?.albumArt ?? undefined,
+      });
+    } catch {
+      /* older builds may not expose lock-screen controls */
+    }
+  }, [player, state?.track]);
 
   // Android parks JS while the app is in the background, so the player keeps a
   // stale buffer and the phone comes back seconds behind the laptop. Reopening
@@ -176,12 +193,73 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   }, [player, conn]);
 
   const control = useCallback(
-    async (action: ControlAction) => {
+    async (action: ControlAction, extra?: Record<string, unknown>) => {
       setBusyAction(action);
       // Show the new state immediately; a 2 s wait made people tap twice, and
       // the second tap undid the first command.
       if (action === 'play' || action === 'pause') {
         setPendingPlay({ playing: action === 'play', at: Date.now() });
+      }
+
+      if (action === 'shuffle') {
+        try {
+          await jam.control(conn, 'shuffle', { state: !(state?.shuffle) });
+        } catch {
+          setPendingPlay(null);
+        } finally {
+          setBusyAction(null);
+        }
+        return;
+      }
+
+      if (action === 'repeat') {
+        const current = state?.repeatMode ?? 'off';
+        const next = current === 'off' ? 'context' : current === 'context' ? 'track' : 'off';
+        try {
+          await jam.control(conn, 'repeat', { state: next });
+        } catch {
+          setPendingPlay(null);
+        } finally {
+          setBusyAction(null);
+        }
+        return;
+      }
+
+      if (action === 'playTrack') {
+        const uri = typeof extra?.uri === 'string' ? extra.uri : '';
+        if (uri) {
+          try {
+            await jam.playTrack(conn, uri);
+          } catch {
+            /* ignore */
+          }
+        }
+        setBusyAction(null);
+        flushToLive();
+        return;
+      }
+
+      // Fast-forward / rewind by 15 s on the host, then drop the stale buffer
+      // so the new position is heard immediately instead of after buffer drain.
+      if (action === 'seekForward' || action === 'seekBackward') {
+        const base = state
+          ? state.progressMs + (state.isPlaying ? Date.now() - state.fetchedAt : 0)
+          : 0;
+        const duration = state?.track?.durationMs ?? 0;
+        const delta = action === 'seekForward' ? 15_000 : -15_000;
+        const target = Math.min(
+          Math.max(0, base + delta),
+          duration > 0 ? duration : Number.MAX_SAFE_INTEGER,
+        );
+        try {
+          await jam.seek(conn, target);
+        } catch {
+          setPendingPlay(null);
+        } finally {
+          setBusyAction(null);
+        }
+        flushToLive();
+        return;
       }
       // Pause is local and instant: stop the buffered audio right away instead
       // of waiting for the buffer to drain.
@@ -205,7 +283,7 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
         flushToLive();
       }
     },
-    [conn, player, flushToLive],
+    [conn, player, flushToLive, state],
   );
 
   // Drop the optimistic value as soon as the server reports anything newer.
@@ -232,16 +310,16 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
       <View style={styles.body}>
         {tab === 'now' ? (
           <NowPlayingScreen
+            conn={conn}
             state={shownState}
             now={now}
             connected={connected}
             audio={audio}
             onControl={control}
             busyAction={busyAction}
+            onPlayTrack={(uri) => control('playTrack', { uri })}
           />
         ) : null}
-        {tab === 'search' ? <SearchScreen conn={conn} onQueued={() => undefined} /> : null}
-        {tab === 'queue' ? <QueueScreen conn={conn} state={state} /> : null}
         {tab === 'settings' ? (
           <SettingsScreen
             conn={conn}
@@ -260,8 +338,7 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
           const active = tab === item.id;
           return (
             <Pressable key={item.id} onPress={() => setTab(item.id)} style={styles.tabButton}>
-              <Text style={[styles.tabLabel, active ? styles.tabLabelActive : null]}>{item.label}</Text>
-              <View style={[styles.tabDot, active ? styles.tabDotActive : null]} />
+              <Text style={{ fontSize: 20, color: active ? colors.accent : colors.dim }}>{item.icon}</Text>
             </Pressable>
           );
         })}

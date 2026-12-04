@@ -82,8 +82,8 @@ Start something playing in **Spotify Desktop** first; a free account will return
 ### Default — WASAPI loopback (`AUDIO_SOURCE=loopback`)
 
 No virtual cable and no Windows settings to change. `tools/wasapi-loopback.ps1`
-opens a loopback stream on the **default playback device** and pipes 16-bit
-stereo PCM into ffmpeg:
+opens a loopback stream on the **default playback device** and pipes stereo
+PCM (16/20/24/28/32-bit integer or 32-bit float) into ffmpeg:
 
 ```
 Spotify ──▶ default speakers ──┬─▶ host hears it normally
@@ -300,6 +300,6 @@ server/
 | `/stream` → `503 STREAM_UNAVAILABLE` | With `AUDIO_SOURCE=device`, `AUDIO_DEVICE_NAME` does not match a DirectShow device — run `/api/audio-devices` and copy `name` exactly. With `loopback`, read the `error` field: it comes from the PowerShell helper. |
 | `/stream` → `No audio … after 8 s` | Spotify is not playing into the cable, or the cable is muted. Set `CABLE Input` as the default playback device. |
 | Host hears nothing | With `AUDIO_SOURCE=loopback` this cannot happen — audio is not re-routed. With `AUDIO_SOURCE=device`, enable *Listen to this device* on `CABLE Output` and tick *Continue running when on battery power*. |
-| `/stream` → `Loopback capture did not start` | No default playback device, or the device's mix format is not 16-bit PCM / 32-bit float. Play something on the default device and check `GET /api/stream/status`. |
+| `/stream` → `Loopback capture did not start` | No default playback device, or the device's mix format is not one of the supported formats (16/20/24/28/32-bit PCM or 32-bit float). Play something on the default device and check `GET /api/stream/status`. |
 | `Could not start ffmpeg` | ffmpeg is not on `PATH`; set `FFMPEG_PATH` in `.env`. |
 | Guest audio is choppy | Lower `STREAM_BITRATE` (e.g. `96k`) or improve the host's upload. |

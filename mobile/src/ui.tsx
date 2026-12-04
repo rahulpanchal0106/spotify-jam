@@ -101,6 +101,37 @@ export function ErrorText({ children }: { children: ReactNode }) {
   return <Text style={styles.error}>{children}</Text>;
 }
 
+export function IconButton({
+  label,
+  size = 24,
+  color = colors.text,
+  onPress,
+  disabled,
+  style,
+}: {
+  label: string;
+  size?: number;
+  color?: string;
+  onPress: () => void;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.iconButton,
+        disabled ? styles.buttonDisabled : null,
+        pressed ? styles.buttonPressed : null,
+        style,
+      ]}
+    >
+      <Text style={{ fontSize: size, color }}>{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
@@ -179,5 +210,12 @@ const styles = StyleSheet.create({
     color: colors.danger,
     fontSize: 13,
     lineHeight: 18,
+  },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

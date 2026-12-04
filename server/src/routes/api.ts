@@ -16,6 +16,7 @@ const CONTROL_ACTIONS = [
   'next',
   'previous',
   'seek',
+  'playTrack',
   'volume',
   'shuffle',
   'repeat',
@@ -179,6 +180,7 @@ export function apiRouter(
         positionMs?: unknown;
         volumePercent?: unknown;
         state?: unknown;
+        uri?: unknown;
       };
 
       const action = body.action as ControlAction | undefined;
@@ -205,6 +207,18 @@ export function apiRouter(
         case 'previous':
           await spotify.api(`/me/player/previous${deviceQuery(deviceId)}`, { method: 'POST' });
           break;
+        case 'playTrack': {
+          const uri = typeof body.uri === 'string' ? body.uri.trim() : '';
+          if (!uri.startsWith('spotify:track:')) {
+            res.status(400).json({ error: '`uri` must be a spotify:track:… URI.' });
+            return;
+          }
+          await spotify.api(`/me/player/play${deviceQuery(deviceId)}`, {
+            method: 'PUT',
+            body: JSON.stringify({ uris: [uri] }),
+          });
+          break;
+        }
         case 'seek': {
           const positionMs = Number(body.positionMs);
           if (!Number.isFinite(positionMs) || positionMs < 0) {
