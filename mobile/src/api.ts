@@ -92,7 +92,7 @@ function decode(value: string): string {
 }
 
 export function streamUrl(conn: Connection): string {
-  return `${normaliseBaseUrl(conn.baseUrl)}/stream?key=${encodeURIComponent(conn.secret)}`;
+  return `${normaliseBaseUrl(conn.baseUrl)}/hls/playlist.m3u8?key=${encodeURIComponent(conn.secret)}`;
 }
 
 export function socketUrl(conn: Connection): string {

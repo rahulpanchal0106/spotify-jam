@@ -1,19 +1,18 @@
 import { spawn, type ChildProcessByStdio, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
 import type { Request, Response } from 'express';
 import { config } from './config';
 
 /** How long the capture survives with no listeners, so a reconnect reuses it. */
-const IDLE_GRACE_MS = 15_000;
-/** Per-listener socket backlog above which live chunks are dropped, not buffered. */
-const MAX_BACKLOG_BYTES = 1.5 * 1024 * 1024;
-/** How long ffmpeg gets to produce the first frame before the device is blamed. */
-const FIRST_CHUNK_TIMEOUT_MS = 8_000;
+const IDLE_GRACE_MS = 30_000;
+/** How long ffmpeg gets to produce the first segment before the device is blamed. */
+const FIRST_SEGMENT_TIMEOUT_MS = 20_000;
 /** PowerShell + the WASAPI client need a moment before the first PCM arrives. */
 const LOOPBACK_START_TIMEOUT_MS = 15_000;
 /** Compiling the C# helper plus the first ffmpeg frame is slow on a busy laptop. */
-const LOOPBACK_FIRST_CHUNK_TIMEOUT_MS = 20_000;
+
 /** `src/stream.ts` and `dist/stream.js` both resolve this to `server/tools/`. */
 const LOOPBACK_SCRIPT = path.resolve(__dirname, '..', 'tools', 'wasapi-loopback.ps1');
 
@@ -29,17 +28,17 @@ export interface StreamStatus {
 }
 
 /**
- * Everything after the input: stereo 44.1 kHz MP3, which `react-native-track-player`
- * can play with no extra codec work on the phone.
+ * Everything after the input: stereo AAC in an HLS (MPEG-TS) container.
+ * AAC is the native codec for HLS; phones play it with no container handling.
+ * Segments are ~2 s so the live edge stays close while ExoPlayer/AVPlayer
+ * buffer a few of them and stop chasing the edge (no speed-up / stutter).
  */
-function ffmpegArgs(inputArgs: string[], bitrate: string): string[] {
+function ffmpegArgs(inputArgs: string[], bitrate: string, playlistPath: string, segmentPath: string): string[] {
   return [
     '-hide_banner',
     '-loglevel',
     'error',
     '-nostdin',
-    // Live audio: do not let the demuxer or muxer sit on data. Without these,
-    // ffmpeg happily buffers a second or more before the first phone sees a byte.
     '-fflags',
     'nobuffer',
     '-flags',
@@ -49,18 +48,21 @@ function ffmpegArgs(inputArgs: string[], bitrate: string): string[] {
     ...inputArgs,
     '-ac',
     '2',
-    '-ar',
-    '44100',
     '-c:a',
-    'libmp3lame',
+    'aac',
     '-b:a',
     bitrate,
-    // Hand every encoded frame to the pipe immediately.
-    '-flush_packets',
-    '1',
     '-f',
-    'mp3',
-    'pipe:1',
+    'hls',
+    '-hls_time',
+    '2',
+    '-hls_list_size',
+    '6',
+    '-hls_flags',
+    'delete_segments+omit_endlist+independent_segments',
+    '-hls_segment_filename',
+    segmentPath,
+    playlistPath,
   ];
 }
 
@@ -69,10 +71,6 @@ interface LoopbackCapture {
   sampleRate: number;
 }
 
-/**
- * Starts the WASAPI loopback helper and waits for the line describing the
- * device's mix format, which decides ffmpeg's raw-input sample rate.
- */
 function startLoopbackCapture(onStderr: (chunk: string) => void): Promise<LoopbackCapture> {
   return new Promise((resolve, reject) => {
     const helper = spawn(
@@ -118,7 +116,6 @@ function startLoopbackCapture(onStderr: (chunk: string) => void): Promise<Loopba
   });
 }
 
-/** Last useful lines of ffmpeg's stderr, collapsed onto one line for JSON. */
 function stderrTail(text: string, lines = 4): string {
   const cleaned = text
     .split(/\r?\n/)
@@ -127,36 +124,38 @@ function stderrTail(text: string, lines = 4): string {
   return cleaned.slice(-lines).join(' | ') || 'no message';
 }
 
-/**
- * Owns a single capture pipeline and broadcasts its MP3 output to every attached
- * HTTP response.
- *
- * One shared pipeline matters on Windows: DirectShow lets only one process open
- * a device at a time, so a per-request capture would make the second listener
- * fail. Sharing also means a phone that reconnects keeps the same encoder, so
- * the audio picks up where it left off instead of re-negotiating the device.
- */
 export class AudioRelay {
   private ffmpeg: ChildProcessWithoutNullStreams | null = null;
   private helper: ChildProcessByStdio<null, Readable, Readable> | null = null;
   private starting: Promise<void> | null = null;
-  private readonly listeners = new Set<Response>();
+  private readonly dir: string;
+  private readonly playlistPath: string;
+  private readonly segmentPath: string;
   private idleTimer: NodeJS.Timeout | null = null;
-  /** Set while we are tearing the capture down on purpose, so the exit is not an error. */
   private stopping = false;
   private stderr = '';
-  /** First bytes of this capture, replayed to late joiners so they start on a frame boundary. */
-  private preamble: Buffer | null = null;
   private bytesSent = 0;
   private startedAt: number | null = null;
   private lastError: string | null = null;
+  private lastAccess = Date.now();
+  /** Rough counter of playlist/segment fetches, used for status. */
+  private listeners = 0;
+
+  constructor() {
+    this.dir = path.join(config.dataDir, 'hls');
+    this.playlistPath = path.join(this.dir, 'playlist.m3u8');
+    this.segmentPath = path.join(this.dir, 'seg_%05d.ts');
+  }
+
+  get hlsDir(): string {
+    return this.dir;
+  }
 
   status(): StreamStatus {
     return {
       running: Boolean(this.ffmpeg),
-      listeners: this.listeners.size,
+      listeners: this.listeners,
       source: config.audio.capture,
-      // Only meaningful for the DirectShow path; stale names confuse debugging.
       device: config.audio.capture === 'device' ? config.audio.device : '',
       bitrate: config.audio.bitrate,
       bytesSent: this.bytesSent,
@@ -165,82 +164,60 @@ export class AudioRelay {
     };
   }
 
-  /** Attach an Express response to the live stream, starting capture if needed. */
-  async handle(_req: Request, res: Response): Promise<void> {
+  touch(): void {
+    this.lastAccess = Date.now();
+    this.listeners = Math.max(this.listeners, 1);
     this.clearIdleTimer();
-
-    try {
-      await this.ensureCapture();
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Audio capture failed';
-      this.lastError = message;
-      if (!res.headersSent) {
-        res.status(503).json({
-          error: message,
-          code: 'STREAM_UNAVAILABLE',
-          source: config.audio.capture,
-          device: config.audio.capture === 'device' ? config.audio.device || null : null,
-          hint:
-            config.audio.capture === 'device'
-              ? 'List capture devices with GET /api/audio-devices and copy the name into AUDIO_DEVICE_NAME.'
-              : 'Loopback capture needs a Windows default playback device. Play something and retry.',
-        });
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = null;
+      if (Date.now() - this.lastAccess >= IDLE_GRACE_MS) {
+        this.killCapture();
+      } else {
+        this.touch();
       }
-      return;
-    }
-
-    if (res.writableEnded || res.destroyed) return;
-
-    res.writeHead(200, {
-      'Content-Type': 'audio/mpeg',
-      'Cache-Control': 'no-store',
-      Connection: 'keep-alive',
-      'Accept-Ranges': 'none',
-      'X-Accel-Buffering': 'no',
-    });
-    res.flushHeaders();
-    // Nagle would coalesce tiny MP3 frames into 40 ms clumps on every hop.
-    res.socket?.setNoDelay(true);
-
-    if (this.preamble) res.write(this.preamble);
-    this.listeners.add(res);
-
-    const detach = () => {
-      this.listeners.delete(res);
-      if (this.listeners.size === 0) this.scheduleIdleStop();
-    };
-    res.on('close', detach);
-    res.on('error', detach);
+    }, IDLE_GRACE_MS);
+    this.idleTimer.unref?.();
   }
 
-  /** Kill the capture and end every listener (used on server shutdown). */
+  /** Attach an Express response to a single HLS file (playlist or segment). */
+  handleFile(_req: Request, res: Response, filePath: string): void {
+    this.touch();
+    if (!fs.existsSync(filePath)) {
+      if (!res.headersSent) res.status(404).json({ error: 'Not ready', code: 'STREAM_UNAVAILABLE' });
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const type =
+      ext === '.m3u8'
+        ? 'application/vnd.apple.mpegurl'
+        : ext === '.ts'
+          ? 'video/mp2t'
+          : 'application/octet-stream';
+    res.setHeader('Content-Type', type);
+    res.setHeader('Cache-Control', 'no-store');
+    res.sendFile(filePath, (err) => {
+      if (err && !res.headersSent) res.status(500).end();
+    });
+  }
+
+  async handle(_req: Request, res: Response): Promise<void> {
+    // Back-compat: /stream serves the playlist.
+    await this.ensureCapture();
+    this.handleFile(_req, res, this.playlistPath);
+  }
+
+  /** Kill the capture and clean up segments (used on server shutdown). */
   stop(): void {
     this.clearIdleTimer();
-    this.dropAllListeners();
     this.killCapture();
   }
 
-  private onData(chunk: Buffer): void {
-    this.bytesSent += chunk.length;
-    if (!this.preamble) this.preamble = chunk;
-
-    for (const res of this.listeners) {
-      if (res.writableEnded || res.destroyed) {
-        this.listeners.delete(res);
-        continue;
-      }
-      // Live audio: skipping a chunk costs a click, buffering costs drift.
-      if (res.writableLength > MAX_BACKLOG_BYTES) continue;
-      res.write(chunk);
-    }
-  }
-
-  private ensureCapture(): Promise<void> {
-    if (this.ffmpeg) return Promise.resolve();
+  async ensureCapture(): Promise<void> {
+    if (this.ffmpeg) return;
     if (this.starting) return this.starting;
 
     if (process.platform !== 'win32') {
-      return Promise.reject(new Error('Phase 2 audio capture is implemented for Windows only.'));
+      throw new Error('Phase 2 audio capture is implemented for Windows only.');
     }
 
     this.starting = this.startCapture().finally(() => {
@@ -255,6 +232,16 @@ export class AudioRelay {
     let helper: ChildProcessByStdio<null, Readable, Readable> | null = null;
     let description: string;
 
+    // Prepare (clean) the HLS directory.
+    fs.mkdirSync(this.dir, { recursive: true });
+    for (const f of fs.readdirSync(this.dir)) {
+      try {
+        fs.unlinkSync(path.join(this.dir, f));
+      } catch {
+        /* ignore */
+      }
+    }
+
     if (config.audio.capture === 'loopback') {
       const loopback = await startLoopbackCapture((text) => {
         this.stderr = `${this.stderr}${text}`.slice(-4000);
@@ -267,13 +254,12 @@ export class AudioRelay {
       if (!device) {
         throw new Error('AUDIO_DEVICE_NAME is empty — set it in server/.env, or use AUDIO_SOURCE=loopback.');
       }
-      // Keep the device buffer small (100 ms): every millisecond here is lip-sync drift.
       inputArgs = ['-f', 'dshow', '-audio_buffer_size', '100', '-i', `audio=${device}`];
       description = `"${device}"`;
     }
 
     this.stderr = '';
-    const proc = spawn(config.audio.ffmpegPath, ffmpegArgs(inputArgs, bitrate), {
+    const proc = spawn(config.audio.ffmpegPath, ffmpegArgs(inputArgs, bitrate, this.playlistPath, this.segmentPath), {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -282,7 +268,6 @@ export class AudioRelay {
     proc.stderr.on('data', (chunk: Buffer) => {
       this.stderr = `${this.stderr}${chunk.toString()}`.slice(-4000);
     });
-    proc.stdout.on('data', (chunk: Buffer) => this.onData(chunk));
 
     if (helper) {
       helper.stdout.on('error', () => {
@@ -295,8 +280,6 @@ export class AudioRelay {
 
       helper.once('exit', (code, signal) => {
         if (!this.ffmpeg) return;
-        // Ending the encoder makes every listener's body finish, so the phone
-        // reconnects and a fresh capture starts.
         this.lastError = `Loopback capture stopped (${signal ?? `code ${code}`}): ${stderrTail(this.stderr)}`;
         console.warn(`[stream] ${this.lastError}`);
         try {
@@ -307,9 +290,6 @@ export class AudioRelay {
       });
     }
 
-    const firstChunkTimeout =
-      config.audio.capture === 'loopback' ? LOOPBACK_FIRST_CHUNK_TIMEOUT_MS : FIRST_CHUNK_TIMEOUT_MS;
-
     await new Promise<void>((resolve, reject) => {
       let live = false;
       const timer = setTimeout(() => {
@@ -318,24 +298,28 @@ export class AudioRelay {
         reject(
           new Error(
             config.audio.capture === 'loopback'
-              ? `No audio from the default playback device after ${firstChunkTimeout / 1000} s: ${stderrTail(this.stderr)}`
-              : `No audio from "${config.audio.device}" after ${firstChunkTimeout / 1000} s. Check the exact name with GET /api/audio-devices.`,
+              ? `No audio from the default playback device after ${FIRST_SEGMENT_TIMEOUT_MS / 1000} s: ${stderrTail(this.stderr)}`
+              : `No audio from "${config.audio.device}" after ${FIRST_SEGMENT_TIMEOUT_MS / 1000} s. Check the exact name with GET /api/audio-devices.`,
           ),
         );
-      }, firstChunkTimeout);
+      }, FIRST_SEGMENT_TIMEOUT_MS);
 
-      proc.stdout.once('data', () => {
+      const poll = setInterval(() => {
         if (live) return;
-        live = true;
-        clearTimeout(timer);
-        this.ffmpeg = proc;
-        this.startedAt = Date.now();
-        this.lastError = null;
-        console.log(`[stream] capturing ${description}`);
-        resolve();
-      });
+        if (fs.existsSync(this.playlistPath)) {
+          live = true;
+          clearInterval(poll);
+          clearTimeout(timer);
+          this.ffmpeg = proc;
+          this.startedAt = Date.now();
+          this.lastError = null;
+          console.log(`[stream] capturing ${description} (HLS)`);
+          resolve();
+        }
+      }, 250);
 
       proc.once('error', (err) => {
+        clearInterval(poll);
         clearTimeout(timer);
         helper?.kill();
         this.helper = null;
@@ -343,12 +327,12 @@ export class AudioRelay {
       });
 
       proc.once('exit', (code, signal) => {
+        clearInterval(poll);
         clearTimeout(timer);
         const mine = this.helper;
         this.ffmpeg = null;
         this.helper = null;
         this.startedAt = null;
-        this.preamble = null;
         mine?.kill();
 
         const message = `ffmpeg stopped (${signal ?? `code ${code}`}): ${stderrTail(this.stderr)}`;
@@ -357,25 +341,13 @@ export class AudioRelay {
           return;
         }
         if (this.stopping) {
-          // Idle stop or shutdown: an expected exit, not something to report.
           this.stopping = false;
-          this.dropAllListeners();
           return;
         }
-        // Mid-stream failure cannot be reported inside an MP3 body; ending the
-        // responses makes the phone reconnect and spin up a fresh capture.
         console.warn(`[stream] ${message}`);
         this.lastError = message;
-        this.dropAllListeners();
       });
     });
-  }
-
-  private dropAllListeners(): void {
-    for (const res of this.listeners) {
-      if (!res.writableEnded) res.end();
-    }
-    this.listeners.clear();
   }
 
   private killCapture(): void {
@@ -385,18 +357,14 @@ export class AudioRelay {
     this.ffmpeg = null;
     this.helper = null;
     this.startedAt = null;
-    this.preamble = null;
     if (proc) proc.kill();
     if (helper) helper.kill();
-  }
-
-  private scheduleIdleStop(): void {
-    this.clearIdleTimer();
-    this.idleTimer = setTimeout(() => {
-      this.idleTimer = null;
-      if (this.listeners.size === 0) this.killCapture();
-    }, IDLE_GRACE_MS);
-    this.idleTimer.unref?.();
+    // Clean segments so a stale playlist is never served.
+    try {
+      for (const f of fs.readdirSync(this.dir)) fs.unlinkSync(path.join(this.dir, f));
+    } catch {
+      /* ignore */
+    }
   }
 
   private clearIdleTimer(): void {
@@ -407,7 +375,6 @@ export class AudioRelay {
   }
 }
 
-/** Lists DirectShow audio capture devices (used to discover AUDIO_DEVICE_NAME). */
 export function listAudioDevices(): Promise<{ name: string; alternative: string | null }[]> {
   return new Promise((resolve, reject) => {
     if (process.platform !== 'win32') {

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Spotify Jam",
     "slug": "spotify-jam",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "scheme": "spotifyjam",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.rahul.spotifyjam",
-      "versionCode": 5,
+      "versionCode": 6,
       "adaptiveIcon": {
         "backgroundColor": "#0b0b0d",
         "foregroundImage": "./assets/android-icon-foreground.png",

@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import qrcode from 'qrcode-terminal';
 import { config, spotifyConfigured } from './config';
@@ -56,8 +57,25 @@ async function main(): Promise<void> {
   });
 
   // `?key=` works here too because native audio players cannot set headers.
+  // /stream is kept as an alias that redirects to the HLS playlist so old
+  // clients (and the join page) still land on playable audio.
   app.get('/stream', requireJamSecret, (req, res) => {
-    void relay.handle(req, res);
+    const key = String(req.query.key ?? '');
+    res.redirect(302, `/hls/playlist.m3u8${key ? `?key=${encodeURIComponent(key)}` : ''}`);
+  });
+
+  // HLS audio relay (Option B): playlist + segments served over HTTP so the
+  // stream survives a Cloudflare quick tunnel and buffers stably on phones.
+  app.get('/hls/playlist.m3u8', requireJamSecret, (req, res) => {
+    void relay.ensureCapture().then(() => relay.handleFile(req, res, path.join(relay.hlsDir, 'playlist.m3u8'))).catch((err) => {
+      if (!res.headersSent) res.status(503).json({ error: err instanceof Error ? err.message : 'Audio capture failed', code: 'STREAM_UNAVAILABLE' });
+    });
+  });
+  app.get('/hls/:name', requireJamSecret, (req, res) => {
+    const name = path.basename(String(req.params.name));
+    void relay.ensureCapture().then(() => relay.handleFile(req, res, path.join(relay.hlsDir, name))).catch((err) => {
+      if (!res.headersSent) res.status(503).json({ error: err instanceof Error ? err.message : 'Audio capture failed', code: 'STREAM_UNAVAILABLE' });
+    });
   });
 
   // Convenience alias: /api/auth-status is handy for the mobile setup screen.
