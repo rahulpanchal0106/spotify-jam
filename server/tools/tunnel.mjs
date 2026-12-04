@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const qrcode = require('qrcode-terminal');
+const { ensureCloudflared } = await import('./ensure-cloudflared.mjs');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverDir = path.resolve(here, '..');
@@ -262,6 +263,8 @@ async function main() {
   } catch {
     /* first run */
   }
+
+  await ensureCloudflared();
 
   let expoOrigin = null;
   if (!API_ONLY) {
