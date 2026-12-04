@@ -116,8 +116,16 @@ async function main(): Promise<void> {
   const socket = attachJamSocket(server, spotify);
   pushPlayerUpdate = socket.refresh;
 
+  // tools/tunnel.mjs prints its own join links/QR and the next steps, so it sets
+  // this to keep the console to one block instead of two overlapping banners.
+  const quiet = process.env.JAM_QUIET === '1';
+
   server.listen(config.port, config.host, () => {
     const origin = `http://${config.host}:${config.port}`;
+    if (quiet) {
+      console.log(`[server] listening on ${origin} (message log suppressed by the tunnel)`);
+      return;
+    }
     const key = config.jamSecret || '<JAM_SECRET>';
     const links = joinLinks();
     console.log('');
@@ -157,6 +165,7 @@ async function main(): Promise<void> {
     if (config.audio.capture === 'device' && !config.audio.device) {
       console.warn('  ! AUDIO_SOURCE=device but AUDIO_DEVICE_NAME is empty — /stream will fail.');
     }
+    if (quiet) return;
     if (!spotifyConfigured()) {
       console.warn('  ! SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET are missing.');
     } else if (!spotify.isAuthenticated) {

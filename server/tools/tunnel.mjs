@@ -16,6 +16,7 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -56,6 +57,8 @@ const API_HOST = '0.0.0.0';
 const children = [];
 let shuttingDown = false;
 let tunnelHeartbeat = null;
+// Only set when this run starts the server, so its /setup wizard link is known.
+let setupTokenForRun = null;
 
 function log(...args) {
   console.log('[tunnel]', ...args);
@@ -181,7 +184,6 @@ async function startMetro(expoOrigin) {
   if (!fs.existsSync(cli)) throw new Error(`Expo CLI not found at ${cli} — run npm install in mobile/`);
 
   const node = findNode22();
-  log(`starting Metro on Node ${node}`);
 
   const child = spawn(node, [cli, 'start', '--lan', '--port', String(METRO_PORT)], {
     cwd: mobileDir,
@@ -197,23 +199,30 @@ async function startMetro(expoOrigin) {
   pipeWithPrefix(child, '[metro]');
 
   const ready = await waitForHttp(`http://127.0.0.1:${METRO_PORT}/status`, 120_000, 'packager-status:running');
-  if (!ready) throw new Error('Metro did not report ready on port 8081');
-  log('Metro is serving the bundle');
+  if (!ready) throw new Error(`Metro did not report ready on port ${METRO_PORT}`);
 }
 
 async function startApiServer() {
   if (!(await portFree(API_PORT))) {
-    log(`reusing the server already listening on ${API_PORT}`);
+    log(`reusing the jam server already listening on ${API_PORT}`);
     return;
   }
 
   const entry = path.join(serverDir, 'dist', 'index.js');
   if (!fs.existsSync(entry)) throw new Error(`server build missing at ${entry} — run npm run build in server/`);
 
-  log(`starting the jam server on ${API_HOST}:${API_PORT}`);
+  setupTokenForRun = randomBytes(8).toString('hex');
   const child = spawn(process.execPath, [entry], {
     cwd: serverDir,
-    env: { ...process.env, NODE_OPTIONS: '', HOST: API_HOST, PORT: String(API_PORT) },
+    env: {
+      ...process.env,
+      NODE_OPTIONS: '',
+      HOST: API_HOST,
+      PORT: String(API_PORT),
+      SETUP_TOKEN: setupTokenForRun,
+      // This command prints the one banner and the QR, so keep the server quiet.
+      JAM_QUIET: '1',
+    },
     // server/.env is read by the child, but HOST above wins for HOST only.
     windowsHide: true,
   });
@@ -222,6 +231,21 @@ async function startApiServer() {
 
   if (!(await waitForHttp(`http://127.0.0.1:${API_PORT}/`, 30_000))) {
     throw new Error('the jam server did not answer on port 8080');
+  }
+}
+
+/** true = linked, false = not linked, null = could not ask the server. */
+async function spotifyLinked(secret) {
+  try {
+    const response = await fetch(`http://127.0.0.1:${API_PORT}/api/health`, {
+      headers: { 'x-jam-secret': secret },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) return null;
+    const body = await response.json();
+    return Boolean(body?.authenticated);
+  } catch {
+    return null;
   }
 }
 
@@ -273,12 +297,10 @@ async function main() {
 
   let expoOrigin = null;
   if (!API_ONLY) {
-    log('opening a Cloudflare quick tunnel for Metro…');
     expoOrigin = await startCloudflared(METRO_PORT, 'metro');
     await startMetro(expoOrigin);
   }
 
-  log('opening a Cloudflare quick tunnel for the jam server…');
   const apiOrigin = await startCloudflared(API_PORT, 'api');
 
   // Written before the server boots so its own banner shows the public links.
@@ -300,14 +322,34 @@ async function main() {
   console.log(`  Guest link  ${joinUrl}`);
   console.log(`  App link    ${shareUrl}`);
   console.log('');
+  qrcode.generate(API_ONLY ? joinUrl : shareUrl, { small: true }, (qr) => console.log(qr));
+
+  // The Spotify login is the step people skip, so print it here rather than
+  // pointing at a docs page they will never open.
+  const loginUrl = `http://127.0.0.1:${API_PORT}/auth/login?key=${encodeURIComponent(secret)}`;
+  const setupUrl = setupTokenForRun
+    ? `http://127.0.0.1:${API_PORT}/setup?token=${setupTokenForRun}`
+    : null;
+  const linked = await spotifyLinked(secret);
+
+  console.log('  Next steps');
+  console.log('  ----------');
+  if (linked === false) {
+    console.log('  1. Link Spotify once, in a browser on this laptop:');
+    console.log(`     ${loginUrl}`);
+    if (setupUrl) console.log(`     No credentials yet? Wizard: ${setupUrl}`);
+    console.log('     Until then every API call answers 401 NOT_AUTHENTICATED.');
+  } else if (linked) {
+    console.log('  1. Spotify is linked — press play in Spotify Desktop.');
+  } else {
+    console.log(`  1. Check the host login: ${loginUrl}`);
+  }
   console.log(
     API_ONLY
-      ? '  Scan with the phone camera — the page opens the installed app:'
-      : '  Scan with Expo Go, or send the guest link:',
+      ? '  2. Guests scan the QR — the join page opens the installed app.'
+      : '  2. Guests scan with Expo Go, or open the guest link.',
   );
-  console.log('');
-  qrcode.generate(API_ONLY ? joinUrl : shareUrl, { small: true }, (qr) => console.log(qr));
-  console.log('  These URLs live only while this command runs. Ctrl+C to close the tunnels.');
+  console.log('  3. Keep this terminal open for the whole jam; Ctrl+C closes the tunnels.');
   console.log('');
 }
 

@@ -27,6 +27,42 @@ function deviceQuery(deviceId: string | undefined): string {
   return deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Tapping a track in the phone's queue must not wipe the queue. Spotify has no
+ * "start at queue item N" call, and `PUT /me/player/play` with `uris` replaces
+ * the whole context — which is what emptied the queue. Skipping forward instead
+ * consumes the items above the tapped one and leaves everything below queued.
+ *
+ * Returns false when the track is not in the queue (a search result, say), where
+ * replacing the playback context is the behaviour people expect.
+ */
+async function jumpToQueuedTrack(
+  spotify: SpotifyClient,
+  uri: string,
+  deviceId: string | undefined,
+): Promise<boolean> {
+  let queued: string[];
+  try {
+    const payload = await spotify.api<Record<string, unknown>>('/me/player/queue');
+    queued = mapQueue(payload).queue.map((track) => track.uri);
+  } catch {
+    return false;
+  }
+
+  const index = queued.indexOf(uri);
+  if (index < 0) return false;
+
+  // Queue index 0 is the next track, so reaching it takes one skip; space them
+  // out because Spotify applies each command asynchronously.
+  for (let step = 0; step <= index; step += 1) {
+    await spotify.api(`/me/player/next${deviceQuery(deviceId)}`, { method: 'POST' });
+    if (step < index) await sleep(180);
+  }
+  return true;
+}
+
 export function apiRouter(
   spotify: SpotifyClient,
   relay: AudioRelay,
@@ -213,6 +249,7 @@ export function apiRouter(
             res.status(400).json({ error: '`uri` must be a spotify:track:… URI.' });
             return;
           }
+          if (await jumpToQueuedTrack(spotify, uri, deviceId)) break;
           await spotify.api(`/me/player/play${deviceQuery(deviceId)}`, {
             method: 'PUT',
             body: JSON.stringify({ uris: [uri] }),
