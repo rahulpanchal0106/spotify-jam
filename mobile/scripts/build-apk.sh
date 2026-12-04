@@ -66,6 +66,15 @@ if ! grep -q "setLivePlaybackSpeedControl" "$ak"; then
   perl -0pi -e 's/    \.build\(\),\n  appContext = appContext,/    .setLivePlaybackSpeedControl(NoLiveSpeedControl())\n    .build(),\n  appContext = appContext,/' "$ak"
 fi
 
+# The perl anchor above depends on expo-audio's source layout. If a dependency
+# bump changes it, the substitution silently does nothing and the shipped APK
+# goes back to speeding the stream up to chase the live edge - fail loudly.
+if ! grep -q "setLivePlaybackSpeedControl" "$ak"; then
+  echo "error: the expo-audio live-speed patch did not apply (AudioPlayer.kt changed upstream)." >&2
+  echo "       Fix the patch in scripts/build-apk.sh before shipping this APK." >&2
+  exit 1
+fi
+
 printf 'sdk.dir=%s\n' "$(cygpath -m "$ANDROID_HOME")" > android/local.properties
 
 if [ ! -f "$build/credentials/keystore.properties" ]; then

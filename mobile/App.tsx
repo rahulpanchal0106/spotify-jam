@@ -10,7 +10,7 @@ import {
   type AudioControls,
 } from './src/screens';
 import { colors, spacing } from './src/theme';
-import { loadConnection, saveConnection, useJamSocket, useNow } from './src/useJam';
+import { loadConnection, saveConnection, useJamSocket } from './src/useJam';
 import { Icon, Spinner, type IconName } from './src/ui';
 
 type Tab = 'now' | 'settings';
@@ -110,10 +110,12 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   const [busyAction, setBusyAction] = useState<ControlAction | null>(null);
   const [muted, setMuted] = useState(false);
   // What the button should show the instant it is tapped, before Spotify answers.
-  const [pendingPlay, setPendingPlay] = useState<{ playing: boolean; at: number } | null>(null);
+  // `seen` is the newest server timestamp already on screen; comparing against it
+  // instead of the phone's clock keeps the optimism correct when the laptop clock
+  // is a few seconds off.
+  const [pendingPlay, setPendingPlay] = useState<{ playing: boolean; seen: number } | null>(null);
 
   const { state, connected, message } = useJamSocket(conn);
-  const now = useNow();
 
   // 3 s forward buffer: ExoPlayer only starts playing once the buffer reaches
   // bufferForPlaybackMs (2.5 s default); a 0.5 s max buffer can never get there,
@@ -122,7 +124,10 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
     { uri: streamUrl(conn) },
     // A larger forward buffer smooths over PC-side jitter and segment
     // boundary gaps; 8 s is a good trade-off between stability and latency.
-    { preferredForwardBufferDuration: 8.0, updateInterval: 250 },
+    // Status updates drive re-renders of the whole screen, so ask for them twice
+    // a second rather than four times: the icon/buffering state does not change
+    // faster than that.
+    { preferredForwardBufferDuration: 8.0, updateInterval: 500 },
   );
   const status = useAudioPlayerStatus(player);
 
@@ -186,7 +191,9 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
     } catch {
       /* older builds may not expose lock-screen controls */
     }
-  }, [player, state?.track]);
+    // Depend on the track URI, not the track object: the socket hands a fresh
+    // object every 2 s, which re-posted this to the native layer each tick.
+  }, [player, state?.track?.uri]);
 
   // Android parks JS while the app is in the background, so the player keeps a
   // stale buffer and the phone comes back seconds behind the laptop. Reopening
@@ -233,7 +240,7 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
       // Show the new state immediately; a 2 s wait made people tap twice, and
       // the second tap undid the first command.
       if (action === 'play' || action === 'pause') {
-        setPendingPlay({ playing: action === 'play', at: Date.now() });
+        setPendingPlay({ playing: action === 'play', seen: state?.fetchedAt ?? 0 });
       }
 
       // Shuffle and repeat do not move the playback position, so the buffer the
@@ -329,7 +336,7 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
 
   // Drop the optimistic value as soon as the server reports anything newer.
   useEffect(() => {
-    if (pendingPlay && state && state.fetchedAt > pendingPlay.at) setPendingPlay(null);
+    if (pendingPlay && state && state.fetchedAt > pendingPlay.seen) setPendingPlay(null);
   }, [pendingPlay, state]);
 
   const shownState: NowPlaying | null =
@@ -337,7 +344,9 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
 
   const audio: AudioControls = {
     playing: Boolean(status?.playing),
-    buffering: Boolean(status?.isBuffering) && !status?.playing,
+    // `isBuffering` alone: a mid-song rebuffer also still reports playing=true,
+    // and that is exactly when the indicator matters.
+    buffering: Boolean(status?.isBuffering),
     muted,
     onToggle: () => {
       if (status?.playing) {
@@ -360,7 +369,6 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
           <NowPlayingScreen
             conn={conn}
             state={shownState}
-            now={now}
             connected={connected}
             audio={audio}
             onControl={control}

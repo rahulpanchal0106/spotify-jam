@@ -292,19 +292,12 @@ export function apiRouter(
         }
       }
 
-      // Spotify applies player commands asynchronously; a short pause makes the
-      // returned snapshot reflect the command that was just issued.
-      await new Promise((resolve) => setTimeout(resolve, 80));
-      let state: unknown = null;
-      try {
-        state = await fetchNowPlaying(spotify);
-      } catch {
-        /* the command itself succeeded; a stale snapshot is not an error */
-      }
-
-      // Push to every phone immediately instead of waiting for the next tick.
+      // Answer as soon as Spotify has accepted the command. The phone flushes its
+      // audio buffer on this response, so the old 80 ms sleep plus a full
+      // /me/player read added ~300 ms of audible delay to every tap. The socket
+      // push carries the new state a moment later.
       onPlayerChange();
-      res.json({ ok: true, action, state });
+      res.json({ ok: true, action });
     }),
   );
 

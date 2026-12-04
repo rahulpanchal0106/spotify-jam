@@ -24,7 +24,7 @@ import {
   type Track,
 } from './api';
 import { colors, radius, spacing } from './theme';
-import { formatTime, progressFor } from './useJam';
+import { formatTime } from './useJam';
 import {
   Card,
   Equalizer,
@@ -168,7 +168,6 @@ export function SetupScreen({
 export function NowPlayingScreen({
   conn,
   state,
-  now,
   connected,
   audio,
   onControl,
@@ -177,7 +176,6 @@ export function NowPlayingScreen({
 }: {
   conn: Connection;
   state: NowPlaying | null;
-  now: number;
   connected: boolean;
   audio: AudioControls;
   onControl: (action: ControlAction) => void;
@@ -197,6 +195,20 @@ export function NowPlayingScreen({
     }).start();
   };
   const playBusy = busyAction === 'play' || busyAction === 'pause';
+
+  // Tapping a track deep in the queue makes the server skip through the items
+  // above it, which can take a couple of seconds. Show which row is starting so
+  // the list does not look frozen while that happens.
+  const [pendingUri, setPendingUri] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pendingUri) return;
+    if (state?.track?.uri === pendingUri) {
+      setPendingUri(null);
+      return;
+    }
+    const timer = setTimeout(() => setPendingUri(null), 10_000);
+    return () => clearTimeout(timer);
+  }, [pendingUri, state?.track?.uri]);
 
   // Inline queue so the up-next tracks live on the same page as the player.
   const [queuePayload, setQueuePayload] = useState<QueuePayload | null>(null);
@@ -345,7 +357,10 @@ export function NowPlayingScreen({
         {(queuePayload?.queue ?? []).map((item, index) => (
           <Pressable
             key={`${item.uri}-${index}`}
-            onPress={() => onPlayTrack?.(item.uri)}
+            onPress={() => {
+              setPendingUri(item.uri);
+              onPlayTrack?.(item.uri);
+            }}
             style={styles.row}
           >
             {item.albumArt ? (
@@ -364,13 +379,22 @@ export function NowPlayingScreen({
               </Text>
             </View>
             <Text style={styles.rowSub}>{formatTime(item.durationMs)}</Text>
-            <IconButton
-              icon="play"
-              label={`Play ${item.name}`}
-              size={20}
-              color={colors.accent}
-              onPress={() => onPlayTrack?.(item.uri)}
-            />
+            {pendingUri === item.uri ? (
+              <View style={styles.rowSpinner}>
+                <ActivityIndicator size="small" color={colors.accent} />
+              </View>
+            ) : (
+              <IconButton
+                icon="play"
+                label={`Play ${item.name}`}
+                size={20}
+                color={colors.accent}
+                onPress={() => {
+                  setPendingUri(item.uri);
+                  onPlayTrack?.(item.uri);
+                }}
+              />
+            )}
           </Pressable>
         ))}
       </View>
@@ -846,6 +870,12 @@ const styles = StyleSheet.create({
   },
   rowAction: {
     paddingHorizontal: spacing.sm,
+  },
+  rowSpinner: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   queueNow: {
     color: colors.text,

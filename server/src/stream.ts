@@ -5,8 +5,14 @@ import type { Readable } from 'node:stream';
 import type { Request, Response } from 'express';
 import { config } from './config';
 
-/** How long the capture survives with no listeners, so a reconnect reuses it. */
-const IDLE_GRACE_MS = 30_000;
+/**
+ * How long the capture survives with no listeners, so a reconnect reuses it.
+ * A phone that pauses (or sleeps) for half a minute used to kill ffmpeg, and the
+ * next play then waited for PowerShell, the C# helper and four fresh segments
+ * before any audio came back — several silent seconds. Pausing is cheap; keep
+ * the relay warm for minutes instead.
+ */
+const IDLE_GRACE_MS = 5 * 60_000;
 /** How long ffmpeg gets to produce the first segment before the device is blamed. */
 const FIRST_SEGMENT_TIMEOUT_MS = 20_000;
 /** PowerShell + the WASAPI client need a moment before the first PCM arrives. */
