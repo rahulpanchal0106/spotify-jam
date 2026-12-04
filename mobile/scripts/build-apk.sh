@@ -18,8 +18,9 @@ version="$(node -p "require('$(cygpath -m "$here" 2>/dev/null || echo "$here")/a
 export JAVA_HOME="${JAVA_HOME:-/c/Program Files/Java/jdk-17.0.12}"
 export ANDROID_HOME="${ANDROID_HOME:-$LOCALAPPDATA/Android/Sdk}"
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
-# Expo 58's bundler needs Node 22+ for the gradle -> expo export:embed step.
-export PATH="/c/Users/rahul/AppData/Local/nvm/v22.20.0:$PATH"
+# Node 22 is needed only for the gradle -> expo export:embed step; putting it on
+# PATH for npm breaks nvm4w's npm shim, so it is exported just before Gradle.
+NODE22_DIR="/c/Users/rahul/AppData/Local/nvm/v22.20.0"
 export NODE_OPTIONS=
 
 build_root="${JAM_BUILD_DIR:-$LOCALAPPDATA/Temp/jam-apk}"
@@ -47,6 +48,7 @@ fi
 
 echo "== building"
 cd android
+export PATH="$NODE22_DIR:$PATH"
 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a "$@"
 
 apk="$build/android/app/build/outputs/apk/release/app-release.apk"

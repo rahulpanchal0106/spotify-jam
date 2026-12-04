@@ -22,7 +22,13 @@ interface AliveSocket extends WebSocket {
  * headers on WebSocket) or `?key=` as a fallback, then receive a
  * `now-playing` frame every POLL_INTERVAL_MS (default 2s).
  */
-export function attachJamSocket(server: Server, spotify: SpotifyClient): () => void {
+export interface JamSocketHandle {
+  dispose(): void;
+  /** Poll Spotify now instead of waiting for the next tick (after a control). */
+  refresh(): void;
+}
+
+export function attachJamSocket(server: Server, spotify: SpotifyClient): JamSocketHandle {
   const wss = new WebSocketServer({ noServer: true });
 
   let lastState: NowPlayingState | null = null;
@@ -97,35 +103,54 @@ export function attachJamSocket(server: Server, spotify: SpotifyClient): () => v
     }
   }, 30_000);
 
-  // The broadcast loop: one Spotify poll per interval, shared by all clients.
-  const poller = setInterval(() => {
+  const poll = async () => {
+    if (!spotify.isAuthenticated) {
+      broadcast({
+        type: 'status',
+        authenticated: false,
+        message: 'Host is not logged in to Spotify. Open /auth/login on the laptop.',
+      });
+      return;
+    }
+    try {
+      lastState = await fetchNowPlaying(spotify);
+      broadcast({ type: 'now-playing', data: lastState });
+    } catch (err) {
+      broadcast({ type: 'error', message: err instanceof Error ? err.message : 'Unknown error' });
+    }
+  };
+
+  const runPoll = () => {
     if (polling || wss.clients.size === 0) return;
     polling = true;
-
-    (async () => {
-      if (!spotify.isAuthenticated) {
-        broadcast({
-          type: 'status',
-          authenticated: false,
-          message: 'Host is not logged in to Spotify. Open /auth/login on the laptop.',
-        });
-        return;
-      }
-      try {
-        lastState = await fetchNowPlaying(spotify);
-        broadcast({ type: 'now-playing', data: lastState });
-      } catch (err) {
-        broadcast({ type: 'error', message: err instanceof Error ? err.message : 'Unknown error' });
-      }
-    })().finally(() => {
+    poll().finally(() => {
       polling = false;
     });
-  }, config.pollIntervalMs);
+  };
 
-  return () => {
-    clearInterval(heartbeat);
-    clearInterval(poller);
-    for (const client of wss.clients) client.close(1001, 'Server shutting down');
-    wss.close();
+  // The broadcast loop: one Spotify poll per interval, shared by all clients.
+  const poller = setInterval(runPoll, config.pollIntervalMs);
+
+  // A control command used to wait up to POLL_INTERVAL_MS before the phone saw
+  // the result, which made the play button feel dead and invited a second tap
+  // that undid the first one. Bursts collapse into one poll.
+  let refreshTimer: NodeJS.Timeout | null = null;
+  const refresh = () => {
+    if (refreshTimer) return;
+    refreshTimer = setTimeout(() => {
+      refreshTimer = null;
+      runPoll();
+    }, 60);
+  };
+
+  return {
+    refresh,
+    dispose: () => {
+      clearInterval(heartbeat);
+      clearInterval(poller);
+      if (refreshTimer) clearTimeout(refreshTimer);
+      for (const client of wss.clients) client.close(1001, 'Server shutting down');
+      wss.close();
+    },
   };
 }

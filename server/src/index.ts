@@ -39,7 +39,9 @@ async function main(): Promise<void> {
   // Mounted under /auth so these routes are NOT behind the API secret;
   // /auth/login enforces the secret itself and /auth/callback is state-guarded.
   app.use('/auth', authRouter(spotify));
-  app.use('/api', apiRouter(spotify, relay));
+  // Filled in once the socket exists; controls use it to push state instantly.
+  let pushPlayerUpdate: () => void = () => undefined;
+  app.use('/api', apiRouter(spotify, relay, () => pushPlayerUpdate()));
 
   // One link/QR that carries the address and the secret, so the app joins itself.
   app.use('/join', joinRouter());
@@ -82,7 +84,8 @@ async function main(): Promise<void> {
   });
 
   const server = http.createServer(app);
-  const closeSocket = attachJamSocket(server, spotify);
+  const socket = attachJamSocket(server, spotify);
+  pushPlayerUpdate = socket.refresh;
 
   server.listen(config.port, config.host, () => {
     const origin = `http://${config.host}:${config.port}`;
@@ -133,7 +136,7 @@ async function main(): Promise<void> {
 
   const shutdown = (signal: string) => {
     console.log(`\n[server] ${signal} received, shutting down…`);
-    closeSocket();
+    socket.dispose();
     relay.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 3000).unref();

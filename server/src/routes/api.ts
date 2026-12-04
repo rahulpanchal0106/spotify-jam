@@ -26,7 +26,12 @@ function deviceQuery(deviceId: string | undefined): string {
   return deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
 }
 
-export function apiRouter(spotify: SpotifyClient, relay: AudioRelay): Router {
+export function apiRouter(
+  spotify: SpotifyClient,
+  relay: AudioRelay,
+  /** Fired after anything that changes playback, so the socket pushes at once. */
+  onPlayerChange: () => void = () => undefined,
+): Router {
   const router = Router();
   router.use(requireJamSecret);
 
@@ -156,6 +161,7 @@ export function apiRouter(spotify: SpotifyClient, relay: AudioRelay): Router {
         }
       }
 
+      if (added.length) onPlayerChange();
       res.status(failed.length && !added.length ? 502 : 200).json({ added, failed });
     }),
   );
@@ -245,6 +251,8 @@ export function apiRouter(spotify: SpotifyClient, relay: AudioRelay): Router {
         /* the command itself succeeded; a stale snapshot is not an error */
       }
 
+      // Push to every phone immediately instead of waiting for the next tick.
+      onPlayerChange();
       res.json({ ok: true, action, state });
     }),
   );

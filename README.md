@@ -1,8 +1,12 @@
-# Private 2-Person Spotify Jam
+# Private Spotify Jam
 
-A zero-cloud-cost way for two people to listen to the same music: the Host's
-laptop plays Spotify Premium and relays both the audio and the controls to the
-Guest's phone.
+A zero-cloud-cost way for a group to listen to the same music: the Host's laptop
+plays Spotify Premium and relays both the audio and the controls to everyone's
+phones.
+
+There is no listener cap — the server fans one capture out to as many phones as
+connect. Each phone costs one `STREAM_BITRATE` of upstream bandwidth (160k ≈
+20 KB/s), so a group of 5 is about 100 KB/s up.
 
 **Install the app:** [latest APK](https://github.com/rahulpanchal0106/spotify-jam/releases/latest)
 

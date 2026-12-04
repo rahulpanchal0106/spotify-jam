@@ -47,6 +47,7 @@ Prints a GitHub download link that never expires. First time only: add
 
 **Rules of thumb**
 
+- No limit on listeners: share the join link with the whole group.
 - The laptop must be running for a jam. Only the app download is permanent.
 - `mobile/credentials/` = signing key. Never delete, never commit.
 - Build details and Android Studio: [`mobile/RELEASE.md`](mobile/RELEASE.md).

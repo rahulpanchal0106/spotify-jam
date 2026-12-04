@@ -38,6 +38,14 @@ function ffmpegArgs(inputArgs: string[], bitrate: string): string[] {
     '-loglevel',
     'error',
     '-nostdin',
+    // Live audio: do not let the demuxer or muxer sit on data. Without these,
+    // ffmpeg happily buffers a second or more before the first phone sees a byte.
+    '-fflags',
+    'nobuffer',
+    '-flags',
+    'low_delay',
+    '-max_delay',
+    '0',
     ...inputArgs,
     '-ac',
     '2',
@@ -47,6 +55,9 @@ function ffmpegArgs(inputArgs: string[], bitrate: string): string[] {
     'libmp3lame',
     '-b:a',
     bitrate,
+    // Hand every encoded frame to the pipe immediately.
+    '-flush_packets',
+    '1',
     '-f',
     'mp3',
     'pipe:1',
@@ -188,6 +199,8 @@ export class AudioRelay {
       'X-Accel-Buffering': 'no',
     });
     res.flushHeaders();
+    // Nagle would coalesce tiny MP3 frames into 40 ms clumps on every hop.
+    res.socket?.setNoDelay(true);
 
     if (this.preamble) res.write(this.preamble);
     this.listeners.add(res);

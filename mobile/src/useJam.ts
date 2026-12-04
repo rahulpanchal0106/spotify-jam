@@ -51,6 +51,9 @@ export function useJamSocket(conn: Connection | null): SocketState {
 
     let closed = false;
     let attempt = 0;
+    // Frames can arrive out of order (a control push races the 2 s tick);
+    // never let an older snapshot overwrite a newer one.
+    let newest = 0;
     let retry: ReturnType<typeof setTimeout> | null = null;
     let socket: WebSocket | null = null;
 
@@ -70,7 +73,10 @@ export function useJamSocket(conn: Connection | null): SocketState {
             data?: NowPlaying;
             message?: string;
           };
-          if (payload.type === 'now-playing' && payload.data) setState(payload.data);
+          if (payload.type === 'now-playing' && payload.data && payload.data.fetchedAt >= newest) {
+            newest = payload.data.fetchedAt;
+            setState(payload.data);
+          }
           else if (payload.type === 'status') setMessage(payload.message ?? null);
           else if (payload.type === 'error') setMessage(payload.message ?? null);
         } catch {

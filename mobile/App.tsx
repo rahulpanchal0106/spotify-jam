@@ -1,8 +1,8 @@
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
-import { jam, parseJoinUrl, streamUrl, type Connection, type ControlAction } from './src/api';
+import { AppState, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { jam, parseJoinUrl, streamUrl, type Connection, type ControlAction, type NowPlaying } from './src/api';
 import {
   NowPlayingScreen,
   QueueScreen,
@@ -106,6 +106,8 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   const [tab, setTab] = useState<Tab>('now');
   const [busyAction, setBusyAction] = useState<ControlAction | null>(null);
   const [muted, setMuted] = useState(false);
+  // What the button should show the instant it is tapped, before Spotify answers.
+  const [pendingPlay, setPendingPlay] = useState<{ playing: boolean; at: number } | null>(null);
 
   const { state, connected, message } = useJamSocket(conn);
   const now = useNow();
@@ -124,6 +126,22 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
     player.play();
   }, [player]);
 
+  // Android parks JS while the app is in the background, so the player keeps a
+  // stale buffer and the phone comes back seconds behind the laptop. Reopening
+  // the app reconnects to the live edge instead of replaying the backlog.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return;
+      try {
+        player.replace({ uri: `${streamUrl(conn)}&live=${Date.now()}` });
+        player.play();
+      } catch {
+        /* the player will retry on the next foreground */
+      }
+    });
+    return () => sub.remove();
+  }, [player, conn]);
+
   useEffect(() => {
     player.volume = muted ? 0 : 1;
   }, [player, muted]);
@@ -131,16 +149,29 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
   const control = useCallback(
     async (action: ControlAction) => {
       setBusyAction(action);
+      // Show the new state immediately; a 2 s wait made people tap twice, and
+      // the second tap undid the first command.
+      if (action === 'play' || action === 'pause') {
+        setPendingPlay({ playing: action === 'play', at: Date.now() });
+      }
       try {
         await jam.control(conn, action);
       } catch {
-        /* the socket frame will correct the UI */
+        setPendingPlay(null);
       } finally {
         setBusyAction(null);
       }
     },
     [conn],
   );
+
+  // Drop the optimistic value as soon as the server reports anything newer.
+  useEffect(() => {
+    if (pendingPlay && state && state.fetchedAt > pendingPlay.at) setPendingPlay(null);
+  }, [pendingPlay, state]);
+
+  const shownState: NowPlaying | null =
+    pendingPlay && state ? { ...state, isPlaying: pendingPlay.playing } : state;
 
   const audio: AudioControls = {
     playing: Boolean(status?.playing),
@@ -158,7 +189,7 @@ function Main({ conn, onDisconnect }: { conn: Connection; onDisconnect: () => vo
       <View style={styles.body}>
         {tab === 'now' ? (
           <NowPlayingScreen
-            state={state}
+            state={shownState}
             now={now}
             connected={connected}
             audio={audio}
