@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://rahulpanchal0106.github.io/spotify-jam/sitemap.xml
