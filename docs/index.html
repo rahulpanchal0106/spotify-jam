@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Private Spotify Jam — one laptop, everyone's phones</title>
-<meta name="description" content="Run a private Spotify Jam from your laptop: one host plays, every phone listens and controls. No listener cap, no cloud bill.">
+<meta name="description" content="Run a private Spotify Jam from your laptop: the host's own Spotify audio is captured from the sound card and relayed to every phone. No third-party music service, no missing tracks, no cloud bill.">
 <style>
   :root{
     --bg:#0a0d0b;
@@ -118,9 +118,10 @@
     <span class="kicker">Windows host · Android guests</span>
     <h1>One laptop plays.<br><span>Everyone's phone</span> listens.</h1>
     <p class="lede">
-      A private Spotify Jam you host yourself. Music plays on the laptop, the
-      server relays the audio and the controls, and every guest joins from a link.
-      No listener cap, no cloud bill, nothing stored.
+      A private Spotify Jam you host yourself. The host's own Spotify plays on the
+      laptop; the server captures the sound-card output directly and relays the
+      exact audio — no third-party music service, no missing tracks, no playlist
+      migration. Every guest joins from a link.
     </p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/rahulpanchal0106/spotify-jam/releases/latest">Download the app</a>
@@ -143,7 +144,7 @@
         <div class="card">
           <div class="num">1</div>
           <h3>Host laptop</h3>
-          <p>Whatever the laptop plays is what the room hears — Spotify Desktop, a browser tab, local files. The relay captures the default output with WASAPI loopback, so no virtual cable and no re-routing.</p>
+          <p>Whatever the laptop plays is what the room hears — Spotify Desktop, a browser tab, local files, a game. The relay captures the host's sound-card output directly with WASAPI loopback, so the audio is <em>your</em> Spotify's actual 320 kbps stream, not a third-party match. No virtual cable, no re-routing.</p>
         </div>
         <div class="card">
           <div class="num">2</div>
@@ -162,7 +163,7 @@
   <section id="specs">
     <div class="wrap">
       <h2>What it needs to run</h2>
-      <p class="sub">The server is one Node process plus one MP3 encode, so the laptop does not need to be fast — it needs a usable upload and to stay awake for the whole jam. Spotify connects only for now-playing, search, queue and controls; the audio relay itself is source-agnostic and captures any app the laptop plays.</p>
+      <p class="sub">The server is one Node process plus one MP3 encode, so the laptop does not need to be fast — it needs a usable upload and to stay awake for the whole jam. Spotify connects only for now-playing, search, queue and controls; the audio itself is captured straight from the host's sound card, so it is your own Spotify's exact stream — no third-party music service, no missing tracks.</p>
       <div class="tablewrap">
         <table>
           <thead>

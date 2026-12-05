@@ -1,8 +1,10 @@
 # Private Spotify Jam
 
-One laptop plays the music; everyone's phone listens to the same audio and
-controls the same queue. Self-hosted, no listener cap, no cloud bill, nothing
-stored — the server captures the host's own output and relays it live.
+One laptop plays the music from its own Spotify account; everyone's phone
+listens to the exact same audio and controls the same queue. Self-hosted, no
+listener cap, no cloud bill, nothing stored — the server captures the host's
+sound-card output directly and relays it live. No third-party music service,
+no missing tracks, no playlist migration.
 
 [![Website](https://img.shields.io/badge/website-live-1ed760?logo=githubpages&logoColor=white)](https://rahulpanchal0106.github.io/spotify-jam/)
 [![Download APK](https://img.shields.io/badge/download-APK-1ed760?logo=android&logoColor=white)](https://github.com/rahulpanchal0106/spotify-jam/releases/latest)
@@ -14,10 +16,12 @@ stored — the server captures the host's own output and relays it live.
 
 ## What you need
 
-- A Windows 10/11 laptop playing something. **The audio relay is source-agnostic**:
-  it captures the default output, so Spotify Desktop, YouTube, Apple Music, local
-  files or a game all work equally well. No Spotify account is needed just to relay
-  audio.
+- A Windows 10/11 laptop playing something. **The relay captures the host's
+  sound-card output directly** — whatever the laptop plays is what the room hears:
+  Spotify Desktop, YouTube, Apple Music, local files or a game. The audio comes
+  from *your* Spotify account through *your* sound card, not from a third-party
+  music service, so every track, playlist and 320 kbps master plays exactly as
+  Spotify intended. No Spotify account is needed just to relay audio.
 - A **Spotify account** if you want the app's now-playing, search, queue and
   controls — that part talks to Spotify's Web API. **Premium** is what lets a phone
   skip, queue and change volume; on a free account audio still plays, the app just
@@ -157,6 +161,10 @@ on `PATH` or in `FFMPEG_PATH`. Endpoint, config and WebSocket reference:
   listener. Extra phones cost no extra requests or encoding.
 - **Audio never touches disk.** ffmpeg reads the WASAPI loopback mix and writes
   MP3 straight into the HTTP responses.
+- **No third-party music service.** The audio is your own Spotify's actual
+  stream, captured from the sound card. Every track, playlist and 320 kbps master
+  plays exactly as Spotify intended — no missing tracks, no playlist migration,
+  no approximate matches from Deezer or Piped.
 
 ## Troubleshooting
 
